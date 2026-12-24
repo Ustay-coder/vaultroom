@@ -29,6 +29,7 @@
         <button id="save" type="button">지금 저장</button>
       </header>
       <nav id="sidebar" aria-label="문서 목록">
+        <button id="search" type="button">검색 <kbd aria-hidden="true"></kbd></button>
         <button id="create" type="button">새 문서</button>
         <p id="list-note" role="status"></p>
         <div id="tree"></div>
@@ -62,6 +63,11 @@
           <button id="name-submit"></button>
         </div>
       </form>
+    </dialog>
+    <dialog id="search-dialog" aria-label="문서 검색">
+      <input id="search-input" type="search" aria-label="검색어" placeholder="문서 이름이나 내용" autocomplete="off" maxlength="200" />
+      <p id="search-note" role="status"></p>
+      <ul id="search-results" aria-label="검색 결과"></ul>
     </dialog>
     <script type="module" src="./main.ts"></script>
   </body>

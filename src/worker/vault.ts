@@ -3,6 +3,8 @@ import { isDocPath, isFilePath, isInside, isNewDocPath, pathKey } from '../share
 import { configOf, GitHubDoc, RemoteError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
+import { SearchIndex } from './search.ts';
+import type { SearchResult } from '../shared/search.ts';
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; status: number; message: string };
 
@@ -22,20 +24,28 @@ interface Move {
  */
 export class Vault extends DurableObject<Env> {
   #repo: GitHubRepo;
+  #search: SearchIndex;
   #running: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.#repo = new GitHubRepo(configOf(env));
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (path TEXT PRIMARY KEY, room TEXT NOT NULL, alias INTEGER NOT NULL)');
+    this.#search = new SearchIndex(ctx.storage, env.VAULT_FOLDER, this.#repo, () => this.#repo.tree(), (path) => this.#isShown(path));
   }
 
   /** 문서뿐 아니라 첨부 파일도 준다. 화면에서 링크와 이미지를 찾는 데 쓴다. */
   list(): Promise<Result<{ files: string[] }>> {
+    // 검색하기 전에 미리 읽어 둔다.
+    this.#search.refresh();
     return this.#enqueue(async () => {
       const tree = await this.#tree();
       return { files: tree.entries.map((e) => e.path).filter((path) => isFilePath(path) && this.#isShown(path)) };
     });
+  }
+
+  search(query: string): SearchResult {
+    return this.#search.find(query);
   }
 
   create(path: string, editor: string): Promise<Result<{ path: string }>> {

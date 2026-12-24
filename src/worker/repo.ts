@@ -1,7 +1,7 @@
 import { FileIndex, rewriteLinks } from '../shared/links.ts';
 import { decodeBase64, githubRequest, RemoteError, type GitHubConfig } from './github.ts';
 
-interface Entry {
+export interface Entry {
   path: string;
   mode: string;
   type: string;
@@ -14,9 +14,10 @@ export interface Tree {
 }
 
 /** 한 번에 읽는 문서 수. 많으면 GitHub가 응답을 만들다 시간을 넘긴다. */
-const READ_BATCH = 50;
+export const READ_BATCH = 50;
 const MAX_ROUNDS = 3;
 
+export const isReadableDoc = (entry: Entry) => entry.path.endsWith('.md') && entry.mode !== '120000';
 const isVisible = (path: string) => path.split('/').every((part) => !part.startsWith('.'));
 
 /** 저장소 전체를 다루는 작업. 파일 목록과 이름 바꾸기. */
@@ -72,7 +73,7 @@ export class GitHubRepo {
     const after = new FileIndex(paths.map((p) => (p === from ? to : p)));
     const rewrite = (path: string, text: string) => rewriteLinks(text, path, { from, to }, before, after);
 
-    const docs = tree.entries.filter((e) => e.path.endsWith('.md') && e.mode !== '120000');
+    const docs = tree.entries.filter(isReadableDoc);
     const edited = new Map<string, string>();
     for (let i = 0; i < docs.length; i += READ_BATCH) {
       const batch = docs.slice(i, i + READ_BATCH);
@@ -81,14 +82,24 @@ export class GitHubRepo {
         const text = texts[n];
         if (text !== null && rewrite(doc.path, text!) === text) continue;
         // GraphQL은 큰 문서를 자르고 깨진 글자를 바꿔 주므로, 고칠 문서는 원본 바이트로 다시 읽는다.
-        const blob = await this.#json<{ content: string }>('문서를 읽지', `/git/blobs/${doc.sha}`);
-        const original = decodeBase64(blob.content);
+        const original = await this.#readBlob(doc);
         if (original === null) continue;
         const next = rewrite(doc.path, original);
         if (next !== original) edited.set(doc.path, next);
       }
     }
     return edited;
+  }
+
+  /** 검색에 쓸 내용. 묶음은 READ_BATCH를 넘기지 않는다. UTF-8이 아닌 문서는 빈 글로 준다. */
+  async texts(docs: Entry[]): Promise<string[]> {
+    const texts = await this.#readTexts(docs);
+    for (const [n, doc] of docs.entries()) texts[n] ??= (await this.#readBlob(doc)) ?? '';
+    return texts as string[];
+  }
+
+  async #readBlob(doc: Entry): Promise<string | null> {
+    return decodeBase64((await this.#json<{ content: string }>('문서를 읽지', `/git/blobs/${doc.sha}`)).content);
   }
 
   /** 문서마다 요청하면 큰 볼트에서 Worker의 요청 한도를 넘어서 묶어서 읽는다. 온전히 읽지 못한 문서는 null이다. */
