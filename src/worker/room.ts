@@ -1,0 +1,354 @@
+import { DurableObject } from 'cloudflare:workers';
+import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
+import * as syncProtocol from 'y-protocols/sync';
+import * as Y from 'yjs';
+import {
+  MESSAGE_AWARENESS,
+  MESSAGE_COMMAND,
+  MESSAGE_QUERY_AWARENESS,
+  MESSAGE_STATUS,
+  MESSAGE_SYNC,
+  type Command,
+  type RoomStatus,
+  type SaveState,
+} from '../shared/protocol.ts';
+import { GitHubDoc, RemoteError, type RemoteDoc } from './github.ts';
+import { initialSyncState, restoreRemoved, syncDoc, type SyncState } from './sync.ts';
+import type { Env } from './index.ts';
+
+interface Cursor {
+  clock: number;
+  /** 클라이언트가 보낸 JSON 문자열 그대로. */
+  state: string;
+}
+
+interface Connection {
+  name: string;
+  /** 이 연결의 커서와 이름. 새로 들어온 사람에게 바로 보여 주고, 연결이 끊기면 지우는 데 쓴다. */
+  cursors: Record<string, Cursor>;
+}
+
+/** SQLite 행 하나는 2MB까지다. */
+const CHUNK = 1_000_000;
+/** 한 글자가 UTF-8로 3바이트, 이스케이프로 6바이트까지 늘어난다. */
+const SYNC_CHUNK = 250_000;
+const COMPACT_AFTER = 200;
+const MAX_RETRY_MS = 600_000;
+
+/** 문서 하나의 편집 서버. 접속자의 입력을 합치고 저장소와 맞춘다. */
+export class DocRoom extends DurableObject<Env> {
+  #doc = new Y.Doc();
+  #sync: SyncState = initialSyncState();
+  #path: string | null = null;
+  #loaded = false;
+  #remote: RemoteDoc | null = null;
+  #save: SaveState = { kind: 'saved' };
+  #running: Promise<void> = Promise.resolve();
+  #lastEdit = 0;
+  #dirtySince = 0;
+  #failures = 0;
+  #updates = 0;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS updates (id INTEGER, part INTEGER, data BLOB, PRIMARY KEY (id, part))');
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
+    this.#path = this.#meta<string>('path');
+    this.#loaded = this.#path !== null;
+    this.#sync = this.#loadSync() ?? initialSyncState();
+    this.#loadDoc();
+    if (this.#dirty) this.#save = { kind: 'dirty' };
+    if (this.#sync.removed) this.#save = { kind: 'removed' };
+    this.#doc.on('update', (update: Uint8Array, origin: unknown) => this.#onUpdate(update, origin));
+  }
+
+  get #text() {
+    return this.#doc.getText('md');
+  }
+
+  get #dirty() {
+    return this.#text.toString() !== (this.#sync.base?.text ?? '');
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    if (!this.#loaded) {
+      // 처음 여는 문서는 원본을 읽은 뒤에 접속을 받는다. 빈 문서가 잠깐이라도 보이면 안 된다.
+      this.#path = decodeURIComponent(request.headers.get('x-vaultroom-path') ?? '');
+      try {
+        await this.#enqueue(false);
+      } catch {
+        return this.#refuse();
+      }
+      this.#setMeta('path', this.#path);
+      this.#loaded = true;
+    } else {
+      this.ctx.waitUntil(this.#enqueue(false).catch(() => {}));
+    }
+
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    const name = decodeURIComponent(request.headers.get('x-vaultroom-user') ?? '');
+    server.serializeAttachment({ name, cursors: {} } satisfies Connection);
+    server.send(message(MESSAGE_SYNC, (e) => syncProtocol.writeSyncStep1(e, this.#doc)));
+    server.send(this.#statusMessage());
+    const present = this.ctx.getWebSockets().flatMap((ws) => Object.entries(cursorsOf(ws)));
+    if (present.length) server.send(awarenessMessage(present));
+    await this.#schedule(Number(this.env.POLL_MS));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** 브라우저는 WebSocket 연결이 거절된 이유를 볼 수 없어서, 연결한 뒤 이유를 보내고 끊는다. */
+  #refuse() {
+    const { 0: client, 1: server } = new WebSocketPair();
+    server.accept();
+    server.send(this.#statusMessage());
+    server.close(1011, 'load failed');
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  override async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
+    if (typeof data === 'string') return ws.close(1003, 'binary only');
+    try {
+      const decoder = decoding.createDecoder(new Uint8Array(data));
+      const type = decoding.readVarUint(decoder);
+      if (type === MESSAGE_SYNC) {
+        const reply = encoding.createEncoder();
+        encoding.writeVarUint(reply, MESSAGE_SYNC);
+        syncProtocol.readSyncMessage(decoder, reply, this.#doc, ws, (error) => {
+          throw error;
+        });
+        if (encoding.length(reply) > 1) ws.send(encoding.toUint8Array(reply));
+      } else if (type === MESSAGE_AWARENESS) {
+        this.#onAwareness(ws, decoding.readVarUint8Array(decoder));
+      } else if (type === MESSAGE_COMMAND) {
+        await this.#command(decoding.readVarString(decoder) as Command);
+      } else if (type !== MESSAGE_QUERY_AWARENESS) {
+        ws.close(1003, 'unknown message');
+      }
+    } catch (error) {
+      console.error('bad message', error);
+      ws.close(1007, 'bad message');
+    }
+  }
+
+  override webSocketClose(ws: WebSocket) {
+    this.#dropAwareness(ws);
+  }
+
+  override webSocketError(ws: WebSocket) {
+    this.#dropAwareness(ws);
+  }
+
+  override async alarm() {
+    const now = Date.now();
+    const saveAt = Math.min(this.#lastEdit + Number(this.env.SAVE_IDLE_MS), this.#dirtySince + Number(this.env.SAVE_MAX_WAIT_MS));
+    const push = this.#dirty && now >= saveAt;
+    await this.#enqueue(push).catch(() => {});
+
+    if (this.#save.kind === 'error') {
+      await this.#schedule(Math.min(Number(this.env.POLL_MS) * 2 ** this.#failures, MAX_RETRY_MS));
+    } else if (this.#dirty && !this.#sync.removed) {
+      await this.#schedule(Math.max(saveAt - Date.now(), 100));
+    }
+    if (this.ctx.getWebSockets().length) await this.#schedule(Number(this.env.POLL_MS));
+  }
+
+  async #command(command: Command) {
+    if (command === 'dismiss-conflict') {
+      this.#sync.conflict = null;
+      this.#persistSync();
+      this.#announce();
+      return;
+    }
+    if (command === 'restore') restoreRemoved(this.#sync);
+    await this.#enqueue(true).catch(() => {});
+  }
+
+  /** 저장소와 맞추는 작업은 한 번에 하나만 돈다. */
+  #enqueue(push: boolean): Promise<void> {
+    const run = this.#running.then(() => this.#run(push));
+    this.#running = run.catch(() => {});
+    return run;
+  }
+
+  async #run(push: boolean) {
+    this.#remote ??= new GitHubDoc(
+      { api: this.env.GITHUB_API_URL, token: this.env.GITHUB_TOKEN, repo: this.env.GITHUB_REPO, branch: this.env.GITHUB_BRANCH },
+      this.#path!,
+    );
+    if (push) this.#setSave({ kind: 'saving' });
+    try {
+      await syncDoc(this.#text, this.#sync, this.#remote, () => this.#persistSync(), { push });
+      this.#failures = 0;
+      if (!this.#dirty) this.#dirtySince = 0;
+      this.#setSave({ kind: this.#sync.removed ? 'removed' : this.#dirty ? 'dirty' : 'saved' });
+      this.#compact();
+    } catch (error) {
+      this.#failures++;
+      if (!(error instanceof RemoteError)) console.error('sync failed', error);
+      this.#setSave({ kind: 'error', message: describe(error) });
+      throw error;
+    }
+  }
+
+  #onUpdate(update: Uint8Array, origin: unknown) {
+    this.#storeUpdate(update);
+    this.#broadcast(
+      message(MESSAGE_SYNC, (e) => syncProtocol.writeUpdate(e, update)),
+      origin instanceof WebSocket ? origin : null,
+    );
+    if (!(origin instanceof WebSocket)) return;
+
+    const { name } = origin.deserializeAttachment() as Connection;
+    if (name && !this.#sync.editors.includes(name)) {
+      this.#sync.editors.push(name);
+      this.#persistSync();
+    }
+    this.#lastEdit = Date.now();
+    this.#dirtySince ||= this.#lastEdit;
+    if (this.#save.kind === 'saved') this.#setSave({ kind: 'dirty' });
+    this.ctx.waitUntil(this.#schedule(Number(this.env.SAVE_IDLE_MS)));
+  }
+
+  /** 알람은 객체마다 하나뿐이라 더 이른 시각일 때만 바꾼다. */
+  async #schedule(delay: number) {
+    const at = Date.now() + delay;
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || current > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  #setSave(save: SaveState) {
+    if (JSON.stringify(save) === JSON.stringify(this.#save) && !this.#sync.conflict) return;
+    this.#save = save;
+    this.#announce();
+  }
+
+  #announce() {
+    this.#broadcast(this.#statusMessage(), null);
+  }
+
+  #statusMessage() {
+    const status: RoomStatus = { save: this.#save, conflict: this.#sync.conflict };
+    return message(MESSAGE_STATUS, (e) => encoding.writeVarString(e, JSON.stringify(status)));
+  }
+
+  #broadcast(data: Uint8Array, except: WebSocket | null) {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except || ws.readyState !== WebSocket.OPEN) continue;
+      ws.send(data);
+    }
+  }
+
+  /**
+   * y-websocket은 받은 다른 사람의 커서도 되돌려 보낸다.
+   * 그대로 믿으면 한 사람이 나갈 때 남의 커서까지 지우므로, 이 연결의 것만 골라 기록하고 전달한다.
+   */
+  #onAwareness(ws: WebSocket, update: Uint8Array) {
+    const others = new Set(this.ctx.getWebSockets().filter((o) => o !== ws).flatMap((o) => Object.keys(cursorsOf(o))));
+    const connection = ws.deserializeAttachment() as Connection;
+    const own: [string, Cursor][] = [];
+    const decoder = decoding.createDecoder(update);
+    for (let n = decoding.readVarUint(decoder); n > 0; n--) {
+      const id = String(decoding.readVarUint(decoder));
+      const cursor = { clock: decoding.readVarUint(decoder), state: decoding.readVarString(decoder) };
+      if (others.has(id) || (cursor.state === 'null' && !(id in connection.cursors))) continue;
+      own.push([id, cursor]);
+      if (cursor.state === 'null') delete connection.cursors[id];
+      else connection.cursors[id] = cursor;
+    }
+    if (!own.length) return;
+    ws.serializeAttachment(connection);
+    this.#broadcast(awarenessMessage(own), ws);
+  }
+
+  #dropAwareness(ws: WebSocket) {
+    const gone = Object.entries(cursorsOf(ws)).map(([id, { clock }]): [string, Cursor] => [id, { clock: clock + 1, state: 'null' }]);
+    if (gone.length) this.#broadcast(awarenessMessage(gone), ws);
+  }
+
+  #loadDoc() {
+    const rows = this.ctx.storage.sql.exec<{ id: number; data: ArrayBuffer }>('SELECT id, data FROM updates ORDER BY id, part').toArray();
+    const parts = Map.groupBy(rows, (row) => row.id);
+    this.#doc.transact(() => {
+      for (const chunks of parts.values()) Y.applyUpdate(this.#doc, join(chunks.map((c) => new Uint8Array(c.data))));
+    });
+    this.#updates = parts.size;
+  }
+
+  #storeUpdate(update: Uint8Array) {
+    const { id } = this.ctx.storage.sql.exec<{ id: number }>('SELECT COALESCE(MAX(id), 0) + 1 AS id FROM updates').one();
+    for (let part = 0; part * CHUNK < update.length; part++) {
+      const data = update.slice(part * CHUNK, (part + 1) * CHUNK);
+      this.ctx.storage.sql.exec('INSERT INTO updates (id, part, data) VALUES (?, ?, ?)', id, part, data);
+    }
+    this.#updates++;
+  }
+
+  #compact() {
+    if (this.#updates < COMPACT_AFTER) return;
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec('DELETE FROM updates');
+      this.#updates = 0;
+      this.#storeUpdate(Y.encodeStateAsUpdate(this.#doc));
+    });
+  }
+
+  /** 기준 내용과 충돌 내용이 각각 1MB까지라 한 행에 담기지 않을 수 있다. */
+  #persistSync() {
+    const json = JSON.stringify(this.#sync);
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DELETE FROM meta WHERE key LIKE 'sync:%'");
+      for (let part = 0; part * SYNC_CHUNK < json.length; part++) {
+        this.#setMeta(`sync:${String(part).padStart(4, '0')}`, json.slice(part * SYNC_CHUNK, (part + 1) * SYNC_CHUNK));
+      }
+    });
+  }
+
+  #loadSync(): SyncState | null {
+    const rows = this.ctx.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key LIKE 'sync:%' ORDER BY key").toArray();
+    return rows.length ? (JSON.parse(rows.map((r) => JSON.parse(r.value) as string).join('')) as SyncState) : null;
+  }
+
+  #meta<T>(key: string): T | null {
+    const row = this.ctx.storage.sql.exec<{ value: string }>('SELECT value FROM meta WHERE key = ?', key).toArray()[0];
+    return row ? (JSON.parse(row.value) as T) : null;
+  }
+
+  #setMeta(key: string, value: unknown) {
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', key, JSON.stringify(value));
+  }
+}
+
+function message(type: number, write: (encoder: encoding.Encoder) => void): Uint8Array {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, type);
+  write(encoder);
+  return encoding.toUint8Array(encoder);
+}
+
+const cursorsOf = (ws: WebSocket) => (ws.deserializeAttachment() as Connection).cursors;
+
+function awarenessMessage(cursors: [string, Cursor][]): Uint8Array {
+  const update = encoding.createEncoder();
+  encoding.writeVarUint(update, cursors.length);
+  for (const [id, { clock, state }] of cursors) {
+    encoding.writeVarUint(update, Number(id));
+    encoding.writeVarUint(update, clock);
+    encoding.writeVarString(update, state);
+  }
+  return message(MESSAGE_AWARENESS, (e) => encoding.writeVarUint8Array(e, encoding.toUint8Array(update)));
+}
+
+function join(parts: Uint8Array[]): Uint8Array {
+  if (parts.length === 1) return parts[0]!;
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+const describe = (error: unknown) => (error instanceof Error ? error.message : '알 수 없는 오류');

@@ -1,0 +1,6 @@
+# 로컬 개발용 비밀값. 이 파일을 .dev.vars로 복사해 채우세요. 커밋하지 마세요.
+GITHUB_TOKEN=문서_저장소의_Contents_읽기_쓰기_권한이_있는_토큰
+ACCESS_KEY=16자_이상의_공용_접속_키
+GITHUB_REPO=소유자/문서저장소
+GITHUB_BRANCH=main
+DEFAULT_DOC=index.md

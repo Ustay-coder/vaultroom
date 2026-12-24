@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Vaultroom</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <form id="login" hidden>
+      <h1>Vaultroom</h1>
+      <label>이름 <input name="name" autocomplete="name" maxlength="40" required /></label>
+      <label>접속 키 <input name="key" type="password" autocomplete="current-password" required /></label>
+      <button>들어가기</button>
+      <p id="login-error" role="alert"></p>
+    </form>
+    <div id="app" hidden>
+      <header>
+        <strong id="title"></strong>
+        <ul id="people" aria-label="접속 중인 사람"></ul>
+        <span id="status" role="status"></span>
+        <button id="save" type="button">지금 저장</button>
+      </header>
+      <section id="removed" class="notice" role="alert" hidden>
+        <p>저장소에서 이 문서가 삭제됐습니다. 지금 보이는 내용은 저장되지 않습니다.</p>
+        <button type="button">이 내용으로 다시 만들기</button>
+      </section>
+      <section id="conflict" class="notice" role="alert" hidden>
+        <p>웹과 저장소에서 같은 부분을 고쳐 두 내용을 모두 남겼습니다. 겹친 부분을 확인해 주세요.</p>
+        <details><summary>합치기 전 웹 내용</summary><pre id="conflict-web"></pre></details>
+        <details><summary>합치기 전 저장소 내용</summary><pre id="conflict-remote"></pre></details>
+        <button type="button">확인했습니다</button>
+      </section>
+      <main id="editor"></main>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
