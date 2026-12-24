@@ -31,3 +31,11 @@ export interface RoomStatus {
 }
 
 export type Command = 'save' | 'restore' | 'dismiss-conflict';
+
+/** 에이전트 접속 토큰의 정보. 토큰 자체는 들어 있지 않다. */
+export interface AgentToken {
+  id: string;
+  name: string;
+  owner: string;
+  createdAt: number;
+}

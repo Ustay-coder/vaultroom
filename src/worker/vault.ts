@@ -4,6 +4,8 @@ import { isDocPath, isFilePath, isImage, isInside, isNewDocPath, newImagePath, p
 import { addFile, configOf, GitHubDoc, RemoteError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
+import type { AgentToken } from '../shared/protocol.ts';
+import { TokenStore } from './tokens.ts';
 import { SearchIndex } from './search.ts';
 import type { SearchResult } from '../shared/search.ts';
 
@@ -26,12 +28,14 @@ interface Move {
 export class Vault extends DurableObject<Env> {
   #repo: GitHubRepo;
   #search: SearchIndex;
+  #tokens: TokenStore;
   #running: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.#repo = new GitHubRepo(configOf(env));
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (path TEXT PRIMARY KEY, room TEXT NOT NULL, alias INTEGER NOT NULL)');
+    this.#tokens = new TokenStore(ctx.storage.sql);
     this.#search = new SearchIndex(ctx.storage, env.VAULT_FOLDER, this.#repo, () => this.#repo.tree(), (path) => this.#isShown(path));
   }
 
@@ -49,12 +53,29 @@ export class Vault extends DurableObject<Env> {
     return this.#search.find(query);
   }
 
-  create(path: string, editor: string): Promise<Result<{ path: string }>> {
+  /** 에이전트 접속 토큰. 토큰 자체는 만들 때 한 번만 준다. */
+  tokens(): AgentToken[] {
+    return this.#tokens.list();
+  }
+
+  addToken(name: string, owner: string): Promise<string> {
+    return this.#tokens.add(name, owner);
+  }
+
+  removeToken(id: string) {
+    this.#tokens.remove(id);
+  }
+
+  findToken(token: string): Promise<AgentToken | null> {
+    return this.#tokens.find(token);
+  }
+
+  create(path: string, editor: string, text = ''): Promise<Result<{ path: string }>> {
     return this.#enqueue(async () => {
       if (!isNewDocPath(path) || !this.#isShown(path)) throw new Refused('쓸 수 없는 이름입니다');
       checkFree(await this.#tree(), path);
       const doc = new GitHubDoc(configOf(this.env), path);
-      const saved = await doc.write({ id: crypto.randomUUID(), text: '', baseSha: null, editors: [editor] });
+      const saved = await doc.write({ id: crypto.randomUUID(), text, baseSha: null, editors: [editor] });
       if (saved === 'stale') throw new Refused('같은 이름의 문서가 이미 있습니다');
       this.#dropAlias(path);
       return { path };
