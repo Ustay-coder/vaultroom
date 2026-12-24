@@ -20,7 +20,8 @@ export interface Docs {
 
 const byName = new Intl.Collator('ko', { numeric: true }).compare;
 
-export async function showDocs(): Promise<Docs> {
+/** top은 웹에 보여 주는 맨 위 폴더('회사/' 꼴, 전체면 ''). 화면에는 그 아래부터 보인다. */
+export async function showDocs(top: string): Promise<Docs> {
   let docs: string[] | null = null;
   let current = '';
   let shown = '';
@@ -31,10 +32,10 @@ export async function showDocs(): Promise<Docs> {
   const render = () => {
     const folders = new Set<string>();
     for (const doc of docs ?? []) {
-      for (let folder = folderOf(doc); folder; folder = folderOf(folder.slice(0, -1))) folders.add(folder);
+      for (let folder = folderOf(doc); folder.length > top.length; folder = folderOf(folder.slice(0, -1))) folders.add(folder);
     }
     $('#folders').replaceChildren(
-      ...[...folders].sort(byName).map((folder) => Object.assign(document.createElement('option'), { value: folder.slice(0, -1) })),
+      ...[...folders].sort(byName).map((folder) => Object.assign(document.createElement('option'), { value: folder.slice(top.length, -1) })),
     );
 
     const list = (parent: string): HTMLUListElement => {
@@ -61,7 +62,7 @@ export async function showDocs(): Promise<Docs> {
       }
       return ul;
     };
-    $('#tree').replaceChildren(list(''));
+    $('#tree').replaceChildren(list(top));
   };
 
   const refresh = async () => {
@@ -81,7 +82,7 @@ export async function showDocs(): Promise<Docs> {
   };
 
   $('#create').onclick = () =>
-    ask({ title: '새 문서', submit: '만들기', help: '', name: '', folder: folderOf(current).slice(0, -1) }, async (path) => {
+    ask(top, { title: '새 문서', submit: '만들기', help: '', name: '', folder: folderOf(current).slice(top.length, -1) }, async (path) => {
       const res = await send('POST', { path });
       if (res.ok) location.href = docUrl(path);
       return res;
@@ -105,7 +106,7 @@ export async function showDocs(): Promise<Docs> {
     refresh,
     askRename(path) {
       const help = '이 문서를 가리키는 다른 문서의 링크도 함께 고칩니다.';
-      ask({ title: '이름 바꾸기', submit: '바꾸기', help, name: titleOf(path), folder: folderOf(path).slice(0, -1) }, async (to) => {
+      ask(top, { title: '이름 바꾸기', submit: '바꾸기', help, name: titleOf(path), folder: folderOf(path).slice(top.length, -1) }, async (to) => {
         const res = await send('PATCH', { path, to });
         // 열린 화면의 이름과 주소는 편집 서버가 알려 주는 대로 바뀐다.
         if (res.ok) await refresh();
@@ -124,6 +125,7 @@ function wrap(child: HTMLElement) {
 const send = (method: string, body: unknown) => fetch('/api/docs', { method, body: JSON.stringify(body) });
 
 function ask(
+  top: string,
   text: { title: string; submit: string; help: string; name: string; folder: string },
   run: (path: string) => Promise<Response>,
 ) {
@@ -142,7 +144,7 @@ function ask(
   form.querySelector<HTMLButtonElement>('[value=cancel]')!.onclick = () => dialog.close();
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const target = newDocPath(input('folder').value, input('name').value);
+    const target = newDocPath(top + input('folder').value, input('name').value);
     if ('error' in target) return void (error.textContent = target.error);
     error.textContent = '';
     submit.disabled = true;

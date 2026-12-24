@@ -7,7 +7,7 @@ import * as encoding from 'lib0/encoding';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
-import { isDocPath, titleOf } from '../shared/path.ts';
+import { isDocPath, isInside, titleOf } from '../shared/path.ts';
 import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus } from '../shared/protocol.ts';
 import { findHash, linkTarget } from '../shared/links.ts';
 import { livePreview, refreshPreview, type Link } from './preview.ts';
@@ -18,11 +18,14 @@ const COLORS = ['#c2410c', '#0f766e', '#7c3aed', '#be185d', '#1d4ed8', '#4d7c0f'
 
 async function start() {
   const res = await fetch('/api/session');
-  if (res.status === 401) return showLogin();
+  if (res.status === 401) return showLogin(((await res.json()) as { login: string }).login);
   if (!res.ok) return void (document.body.textContent = await res.text());
-  const { name, defaultDoc } = (await res.json()) as { name: string; defaultDoc: string };
+  const { name, defaultDoc, folder } = (await res.json()) as { name: string; defaultDoc: string; folder: string };
   $('#app').hidden = false;
-  const docs = await showDocs();
+  $('#logout').onclick = async () => {
+    if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload();
+  };
+  const docs = await showDocs(folder);
   const asked = new URLSearchParams(location.search).get('doc');
   // 목록을 못 읽었으면 기본 문서가 없다고 단정하지 않는다.
   if (asked === null && docs.has(defaultDoc) === false) {
@@ -30,12 +33,30 @@ async function start() {
     for (const id of ['#rename', '#save']) $(id).hidden = true;
     return;
   }
-  open(asked ?? defaultDoc, name, docs);
+  open(asked ?? defaultDoc, name, docs, folder);
 }
 
-function showLogin() {
+const LOGIN_ERRORS: Record<string, string> = {
+  account: '회사 구글 계정으로만 들어올 수 있습니다. 다른 계정을 골라 주세요.',
+  canceled: '로그인을 취소했습니다.',
+  expired: '로그인 시간이 지났습니다. 다시 해 주세요.',
+  google: '구글 로그인을 마치지 못했습니다. 다시 해 주세요.',
+};
+
+function showLogin(kind: string) {
   const form = $<HTMLFormElement>('#login');
   form.hidden = false;
+  if (kind === 'google') {
+    const here = new URL(location.href);
+    const reason = here.searchParams.get('login-error');
+    if (reason) $('#login-error').textContent = LOGIN_ERRORS[reason] ?? LOGIN_ERRORS['google']!;
+    here.searchParams.delete('login-error');
+    const link = $<HTMLAnchorElement>('#google-login');
+    link.href = `/api/auth/google?next=${encodeURIComponent(here.pathname + here.search + here.hash)}`;
+    link.hidden = false;
+    return;
+  }
+  $('#key-login').hidden = false;
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const res = await fetch('/api/login', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
@@ -44,11 +65,11 @@ function showLogin() {
   });
 }
 
-function open(path: string, name: string, docs: Docs) {
-  if (!isDocPath(path)) return void (document.body.textContent = '열 수 없는 문서 경로입니다.');
+function open(path: string, name: string, docs: Docs, folder: string) {
+  if (!isDocPath(path) || !isInside(path, folder)) return void (document.body.textContent = '열 수 없는 문서 경로입니다.');
   const showPath = () => {
     document.title = titleOf(path);
-    $('#title').textContent = path.replace(/\.md$/, '');
+    $('#title').textContent = path.slice(folder.length).replace(/\.md$/, '');
     docs.setCurrent(path);
   };
   showPath();
@@ -92,7 +113,11 @@ function open(path: string, name: string, docs: Docs) {
 
   // 원본을 받기 전에는 편집기를 만들지 않는다. 빈 문서에 쓴 글이 원본과 섞이는 일을 막는다.
   provider.once('sync', () => {
-    const resolve = (link: Link) => linkTarget(link, path, docs.files());
+    const resolve = (link: Link) => {
+      const target = linkTarget(link, path, docs.files());
+      // 보여 주지 않는 폴더의 문서는 만들 수도 없다.
+      return target?.kind === 'new' && !isInside(target.path, folder) ? null : target;
+    };
     const goTo = (hash: string) => {
       const line = hash ? findHash(view.state.doc.toString().split('\n'), hash) : -1;
       if (line >= 0) view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(line + 1).from, { y: 'start', yMargin: 80 }) });

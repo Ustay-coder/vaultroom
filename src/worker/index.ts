@@ -1,6 +1,7 @@
-import { isDocPath, isFilePath } from '../shared/path.ts';
+import { folderPrefix, isDocPath, isFilePath, isInside } from '../shared/path.ts';
 import { configOf, githubRequest } from './github.ts';
-import { createSession, keyMatches, readSession } from './session.ts';
+import { cleanName, finishLogin, startLogin } from './google.ts';
+import { keyMatches, readCookie, SESSION_COOKIE, SESSION_S, signedCookie } from './session.ts';
 import type { DocRoom } from './room.ts';
 import { roomName, vaultName, type Vault } from './vault.ts';
 
@@ -15,7 +16,17 @@ export interface Env {
   GITHUB_REPO: string;
   GITHUB_BRANCH: string;
   GITHUB_TOKEN: string;
-  ACCESS_KEY: string;
+  /** 웹에 보여 줄 폴더. 비워 두면 저장소 전체. */
+  VAULT_FOLDER: string;
+  /** 구글 로그인을 설정하면 쓰지 않는다. */
+  ACCESS_KEY?: string;
+  GOOGLE_AUTH_URL: string;
+  GOOGLE_TOKEN_URL: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** 들어올 수 있는 회사 도메인. */
+  GOOGLE_DOMAIN?: string;
+  SESSION_SECRET?: string;
   DEFAULT_DOC: string;
   SAVE_IDLE_MS: string;
   SAVE_MAX_WAIT_MS: string;
@@ -25,18 +36,23 @@ export interface Env {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!env.GITHUB_TOKEN || !env.GITHUB_REPO || !env.ACCESS_KEY || env.ACCESS_KEY.length < 16) {
-      return new Response('GITHUB_TOKEN, GITHUB_REPO, 16자 이상의 ACCESS_KEY를 설정하세요', { status: 503 });
-    }
+    const setup = readSetup(env);
+    if ('problem' in setup) return new Response(setup.problem, { status: 503 });
     // 다른 사이트가 로그인된 브라우저를 빌려 편집하지 못하게 한다.
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return new Response('forbidden', { status: 403 });
 
-    if (url.pathname === '/api/login' && request.method === 'POST') return login(request, env, url);
+    if (setup.login === 'google') {
+      if (url.pathname === '/api/auth/google') return startLogin(env, url);
+      if (url.pathname === '/api/auth/callback') return finishLogin(request, env, url);
+    } else if (url.pathname === '/api/login' && request.method === 'POST') return login(request, setup.secret, url);
+    if (url.pathname === '/api/logout' && request.method === 'POST') {
+      return new Response(null, { status: 204, headers: { 'Set-Cookie': `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict` } });
+    }
 
-    const name = await readSession(request, env.ACCESS_KEY);
-    if (!name) return new Response('unauthorized', { status: 401 });
-    if (url.pathname === '/api/session') return Response.json({ name, defaultDoc: env.DEFAULT_DOC });
+    const name = await readCookie(request, SESSION_COOKIE, setup.secret);
+    if (!name) return Response.json({ login: setup.login }, { status: 401 });
+    if (url.pathname === '/api/session') return Response.json({ name, defaultDoc: env.DEFAULT_DOC, folder: folderPrefix(env.VAULT_FOLDER) });
     if (url.pathname === '/api/docs') return docs(request, env, name);
     if (url.pathname.startsWith('/api/files/') && request.method === 'GET') return file(env, url);
     if (url.pathname.startsWith('/ws/')) return connect(request, env, url, name);
@@ -44,16 +60,31 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-async function login(request: Request, env: Env, url: URL) {
+type Setup = { login: 'google' | 'key'; secret: string } | { problem: string };
+
+/** 설정이 하나라도 빠지면 느슨하게 여는 대신 아무도 들어오지 못하게 한다. */
+function readSetup(env: Env): Setup {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return { problem: 'GITHUB_TOKEN과 GITHUB_REPO를 설정하세요' };
+  if (env.GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_SECRET || env.GOOGLE_DOMAIN) {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_DOMAIN || (env.SESSION_SECRET?.length ?? 0) < 32) {
+      return { problem: 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_DOMAIN, 32자 이상의 SESSION_SECRET을 모두 설정하세요' };
+    }
+    return { login: 'google', secret: env.SESSION_SECRET! };
+  }
+  if ((env.ACCESS_KEY?.length ?? 0) < 16) return { problem: '구글 로그인이나 16자 이상의 ACCESS_KEY를 설정하세요' };
+  return { login: 'key', secret: env.ACCESS_KEY! };
+}
+
+async function login(request: Request, key: string, url: URL) {
   const body = await request.json<{ key?: unknown; name?: unknown }>().catch(() => null);
-  const name = typeof body?.name === 'string' ? body.name.replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 40) : '';
+  const name = typeof body?.name === 'string' ? cleanName(body.name) : '';
   if (!name) return new Response('이름을 입력하세요', { status: 400 });
-  if (typeof body?.key !== 'string' || !(await keyMatches(body.key, env.ACCESS_KEY))) {
+  if (typeof body?.key !== 'string' || !(await keyMatches(body.key, key))) {
     return new Response('접속 키가 맞지 않습니다', { status: 401 });
   }
   return new Response(null, {
     status: 204,
-    headers: { 'Set-Cookie': await createSession(name, env.ACCESS_KEY, url.protocol === 'https:') },
+    headers: { 'Set-Cookie': await signedCookie(SESSION_COOKIE, name, { secret: key, secure: url.protocol === 'https:', seconds: SESSION_S }) },
   });
 }
 
@@ -84,7 +115,7 @@ const TYPES: Record<string, string> = {
 /** 첨부 파일. 저장소의 파일이 이 사이트의 권한으로 스크립트를 실행하지 못하게, 아는 형식만 화면에 보여 준다. */
 async function file(env: Env, url: URL) {
   const path = decodePath(url.pathname.slice('/api/files/'.length));
-  if (path === null || !isFilePath(path)) return new Response('bad path', { status: 400 });
+  if (path === null || !isFilePath(path) || !isInside(path, env.VAULT_FOLDER)) return new Response('bad path', { status: 400 });
   const encoded = path.split('/').map(encodeURIComponent).join('/');
   let res: Response;
   try {
@@ -117,9 +148,10 @@ function decodePath(encoded: string): string | null {
 async function connect(request: Request, env: Env, url: URL, name: string) {
   if (request.headers.get('upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
   const path = decodePath(url.pathname.slice('/ws/'.length));
-  if (path === null || !isDocPath(path)) return new Response('bad path', { status: 400 });
+  if (path === null || !isDocPath(path) || !isInside(path, env.VAULT_FOLDER)) return new Response('bad path', { status: 400 });
   const headers = new Headers(request.headers);
   const target = await env.VAULT.getByName(vaultName(env)).resolve(path, url.searchParams.get('room'));
+  if (!isInside(target.path, env.VAULT_FOLDER)) return new Response('bad path', { status: 400 });
   headers.set('x-vaultroom-room', encodeURIComponent(target.room));
   headers.set('x-vaultroom-path', encodeURIComponent(target.path));
   headers.set('x-vaultroom-user', encodeURIComponent(name));

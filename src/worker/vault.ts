@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { isDocPath, isFilePath, isNewDocPath, pathKey } from '../shared/path.ts';
+import { isDocPath, isFilePath, isInside, isNewDocPath, pathKey } from '../shared/path.ts';
 import { configOf, GitHubDoc, RemoteError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
@@ -34,13 +34,13 @@ export class Vault extends DurableObject<Env> {
   list(): Promise<Result<{ files: string[] }>> {
     return this.#enqueue(async () => {
       const tree = await this.#tree();
-      return { files: tree.entries.map((e) => e.path).filter(isFilePath) };
+      return { files: tree.entries.map((e) => e.path).filter((path) => isFilePath(path) && this.#isShown(path)) };
     });
   }
 
   create(path: string, editor: string): Promise<Result<{ path: string }>> {
     return this.#enqueue(async () => {
-      if (!isNewDocPath(path)) throw new Refused('쓸 수 없는 이름입니다');
+      if (!isNewDocPath(path) || !this.#isShown(path)) throw new Refused('쓸 수 없는 이름입니다');
       checkFree(await this.#tree(), path);
       const doc = new GitHubDoc(configOf(this.env), path);
       const saved = await doc.write({ id: crypto.randomUUID(), text: '', baseSha: null, editors: [editor] });
@@ -52,7 +52,7 @@ export class Vault extends DurableObject<Env> {
 
   rename(from: string, to: string, editor: string): Promise<Result<{ path: string; relinked: number }>> {
     return this.#enqueue(async () => {
-      if (!isDocPath(from) || !isNewDocPath(to)) throw new Refused('쓸 수 없는 이름입니다');
+      if (!isDocPath(from) || !isNewDocPath(to) || !this.#isShown(from) || !this.#isShown(to)) throw new Refused('쓸 수 없는 이름입니다');
       if (from === to) return { path: to, relinked: 0 };
       await this.#tree(); // 앞서 끝내지 못한 이동이 있으면 여기서 정리된다.
       const room = this.#row(from)?.room;
@@ -89,6 +89,10 @@ export class Vault extends DurableObject<Env> {
     if (!row.alias) return { room: row.room, path };
     const { path: current } = this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE room = ? AND alias = 0', row.room).one();
     return { room: row.room, path: current };
+  }
+
+  #isShown(path: string) {
+    return isInside(path, this.env.VAULT_FOLDER);
   }
 
   /** 최신 파일 목록. 읽을 때마다 끝내지 못한 이동과 쓸모없어진 옛 이름을 정리한다. */

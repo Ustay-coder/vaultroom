@@ -7,6 +7,12 @@ export function isDocPath(path: string): boolean {
 export const isFilePath = (path: string) =>
   path.length <= 500 && !/[\\\u0000-\u001f\u007f]/.test(path) && path.split('/').every((part) => part !== '' && !part.startsWith('.'));
 
+/** 웹에 보여 줄 폴더 안의 경로인가. 폴더가 비어 있으면 볼트 전체다. */
+export const isInside = (path: string, folder: string) => path.normalize('NFC').startsWith(folderPrefix(folder));
+
+/** '회사/팀/' 꼴로 맞춘다. 볼트 전체면 ''. */
+export const folderPrefix = (folder: string) => folder.normalize('NFC').split('/').map((part) => part.trim()).filter(Boolean).map((part) => `${part}/`).join('');
+
 export const isImage = (path: string) => /\.(?:png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(path);
 
 /** 맥과 윈도우는 대소문자와 한글 조합 방식만 다른 이름을 같은 파일로 본다. */
