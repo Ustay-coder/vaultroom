@@ -110,8 +110,8 @@ export class GitHubDoc implements RemoteDoc {
 }
 
 export async function githubRequest(config: GitHubConfig, path: string, init: RequestInit = {}): Promise<Response> {
-  try {
-    return await fetch(config.api + path, {
+  const send = () =>
+    fetch(config.api + path, {
       ...init,
       cache: 'no-store',
       signal: AbortSignal.timeout(20_000),
@@ -123,8 +123,13 @@ export async function githubRequest(config: GitHubConfig, path: string, init: Re
         ...init.headers,
       },
     });
-  } catch {
-    throw new RemoteError('GitHub에 연결하지 못했습니다');
+  try {
+    // 쉬는 동안 끊긴 연결을 다시 쓰다 실패할 수 있어 읽기는 한 번 더 해 본다. 쓰기는 이미 반영됐을 수 있어 그대로 알린다.
+    return await (init.method ? send() : send().catch(send));
+  } catch (error) {
+    console.error('GitHub request failed', init.method ?? 'GET', path, error);
+    const timedOut = error instanceof Error && error.name === 'TimeoutError';
+    throw new RemoteError(timedOut ? 'GitHub가 20초 안에 응답하지 않았습니다' : `GitHub에 연결하지 못했습니다 (${error instanceof Error ? error.message : error})`);
   }
 }
 
