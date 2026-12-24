@@ -56,19 +56,20 @@ npm run dev
 
 왼쪽 아래 **에이전트 연결**에서 토큰을 만들면 Claude Code와 Codex에 넣을 설정이 나옵니다. 다른 MCP 클라이언트는 주소 `/mcp`와 헤더 `Authorization: Bearer 토큰`을 쓰면 됩니다.
 
-클라우드에서 도는 Claude Code는 저장소의 `.mcp.json`을 읽습니다. 토큰은 파일에 적지 말고 클라우드 환경 변수 `VAULTROOM_TOKEN`에 넣습니다.
+클라우드에서 도는 Claude Code는 저장소의 `.mcp.json`을 읽습니다. 파일에는 주소만 적습니다.
 
 ```json
 {
   "mcpServers": {
     "vaultroom": {
       "type": "http",
-      "url": "https://배포한_주소/mcp",
-      "headers": { "Authorization": "Bearer ${VAULTROOM_TOKEN}" }
+      "url": "https://배포한_주소/mcp"
     }
   }
 }
 ```
+
+토큰은 클라우드 환경 설정의 **Network secrets**(또는 **API credentials**)에 넣습니다. 호스트는 `배포한_주소`, 헤더는 `Authorization`, 값은 `Bearer 토큰`입니다. 요청이 나갈 때 헤더가 붙으므로 에이전트는 토큰을 볼 수 없습니다. 설정을 바꾼 뒤에는 새 세션을 시작하세요.
 
 클라우드 에이전트가 접속하려면 앱을 배포해야 합니다. `localhost` 주소는 같은 컴퓨터의 에이전트만 쓸 수 있습니다. 에이전트는 문서를 지울 수 없고, 고친 커밋에는 에이전트 이름과 토큰을 만든 사람의 이름이 남습니다.
 
