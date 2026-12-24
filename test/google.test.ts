@@ -50,6 +50,14 @@ async function signIn(claims: Record<string, unknown>, doc = '회사/전략/계�
   return page;
 }
 
+test('화면에 보안 헤더가 붙는다', async () => {
+  const { headers } = await fetch(app.url);
+  expect(headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+  // 문서에 넣은 웹 그림은 계속 보여야 한다.
+  expect(headers.get('content-security-policy')).toMatch(/img-src [^;]*https:/);
+  expect(headers.get('x-content-type-options')).toBe('nosniff');
+});
+
 test('회사 계정으로 들어오면 보려던 문서가 열리고 구글 이름으로 저장된다', async () => {
   const page = await signIn(member);
   await page.getByLabel('문서 내용').getByText('계획', { exact: true }).click();

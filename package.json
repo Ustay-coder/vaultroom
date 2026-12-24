@@ -7,6 +7,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite build && wrangler dev",
+    "deploy": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/deploy.ts",
     "check-vault": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/check-vault.ts",
     "typecheck": "tsc -p . && tsc -p src/client",
     "test": "vitest run",

@@ -72,6 +72,17 @@ npm run dev
 
 클라우드 에이전트가 접속하려면 앱을 배포해야 합니다. `localhost` 주소는 같은 컴퓨터의 에이전트만 쓸 수 있습니다. 에이전트는 문서를 지울 수 없고, 고친 커밋에는 에이전트 이름과 토큰을 만든 사람의 이름이 남습니다.
 
+## 배포하기
+
+Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지만, 하루 한도를 넘으면 한국 시간 오전 9시(UTC 0시)까지 접속이 안 될 수 있습니다. 여러 명이 매일 쓴다면 월 5달러부터인 [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/)를 권합니다.
+
+1. `npx wrangler login`으로 Cloudflare에 로그인합니다.
+2. `cp .prod.vars.example .prod.vars`로 배포용 설정을 만들고 채웁니다. GitHub 토큰은 문서 저장소 하나에 Contents 읽기와 쓰기 권한만 준 것을 새로 만드세요.
+3. `npm run deploy`를 실행합니다. 끝나면 `https://vaultroom.계정이름.workers.dev` 꼴의 주소가 나옵니다.
+4. 구글 클라이언트의 승인된 리디렉션 URI에 `그 주소/api/auth/callback`을 추가합니다.
+
+설정을 바꾸거나 새 버전을 받으면 `npm run deploy`를 다시 실행합니다. 내리려면 `npx wrangler delete`를 실행합니다. 이때 Cloudflare에 있던 편집 상태와 에이전트 토큰은 지워지고, GitHub의 문서는 그대로 남습니다.
+
 ## 옵시디언 볼트 옮기기
 
 볼트를 이미 GitHub 저장소로 동기화하고 있다면 변환할 것이 없습니다. 연결하기 전에 볼트가 있는 컴퓨터마다 점검을 실행하세요.
