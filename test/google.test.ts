@@ -30,6 +30,7 @@ beforeAll(async () => {
     GOOGLE_CLIENT_ID: CLIENT.id,
     GOOGLE_CLIENT_SECRET: CLIENT.secret,
     GOOGLE_DOMAIN: 'team.example',
+    GOOGLE_EMAILS: 'guest@gmail.com, partner@other.example',
     SESSION_SECRET: 'test-session-secret-0123456789abcdef',
   });
   browser = await chromium.launch(existsSync(system) ? { executablePath: system } : {});
@@ -45,7 +46,7 @@ async function signIn(claims: Record<string, unknown>, doc = '회사/전략/계�
   google.signInAs(claims);
   const page = await (await browser.newContext()).newPage();
   await page.goto(`${app.url}/?doc=${encodeURIComponent(doc)}`);
-  await page.getByRole('link', { name: '회사 구글 계정으로 들어가기' }).click();
+  await page.getByRole('link', { name: '구글 계정으로 들어가기' }).click();
   return page;
 }
 
@@ -60,7 +61,16 @@ test('회사 계정으로 들어오면 보려던 문서가 열리고 구글 이�
   if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'].replace('.png', '-google.png') });
 
   await page.getByRole('button', { name: '로그아웃' }).click();
-  await page.getByRole('link', { name: '회사 구글 계정으로 들어가기' }).waitFor();
+  await page.getByRole('link', { name: '구글 계정으로 들어가기' }).waitFor();
+});
+
+test('따로 허용한 이메일은 회사 계정이 아니어도 들어온다', async () => {
+  for (const claims of [{ email: 'Guest@gmail.com', name: '손님' }, { hd: 'other.example', email: 'partner@other.example', name: '협력사' }]) {
+    const page = await signIn(claims);
+    await page.getByLabel('문서 내용').waitFor();
+    expect((await page.request.get(`${app.url}/api/session`)).status()).toBe(200);
+    await page.context().close();
+  }
 });
 
 test('회사가 관리하는 계정이 아니면 들어올 수 없다', async () => {
@@ -69,10 +79,12 @@ test('회사가 관리하는 계정이 아니면 들어올 수 없다', async ()
     { email: 'fake@team.example', name: '주소만 같음' },
     { ...member, hd: 'other.example' },
     { ...member, email_verified: false },
+    { email: 'guest@gmail.com', email_verified: false },
+    { email: 'partner@other.example', name: '구글이 보증하지 않는 주소' },
   ];
   for (const claims of strangers) {
     const page = await signIn(claims);
-    await page.getByText('회사 구글 계정으로만 들어올 수 있습니다').waitFor();
+    await page.getByText('허용된 구글 계정으로만 들어올 수 있습니다').waitFor();
     expect((await page.request.get(`${app.url}/api/session`)).status()).toBe(401);
     await page.context().close();
   }

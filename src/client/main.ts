@@ -37,7 +37,7 @@ async function start() {
 }
 
 const LOGIN_ERRORS: Record<string, string> = {
-  account: '회사 구글 계정으로만 들어올 수 있습니다. 다른 계정을 골라 주세요.',
+  account: '허용된 구글 계정으로만 들어올 수 있습니다. 다른 계정을 골라 주세요.',
   canceled: '로그인을 취소했습니다.',
   expired: '로그인 시간이 지났습니다. 다시 해 주세요.',
   google: '구글 로그인을 마치지 못했습니다. 다시 해 주세요.',

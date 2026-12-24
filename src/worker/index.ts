@@ -26,6 +26,8 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   /** 들어올 수 있는 회사 도메인. */
   GOOGLE_DOMAIN?: string;
+  /** 회사 도메인이 없을 때 허용할 계정. 쉼표로 나눈다. */
+  GOOGLE_EMAILS?: string;
   SESSION_SECRET?: string;
   DEFAULT_DOC: string;
   SAVE_IDLE_MS: string;
@@ -65,9 +67,9 @@ type Setup = { login: 'google' | 'key'; secret: string } | { problem: string };
 /** 설정이 하나라도 빠지면 느슨하게 여는 대신 아무도 들어오지 못하게 한다. */
 function readSetup(env: Env): Setup {
   if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return { problem: 'GITHUB_TOKEN과 GITHUB_REPO를 설정하세요' };
-  if (env.GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_SECRET || env.GOOGLE_DOMAIN) {
-    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_DOMAIN || (env.SESSION_SECRET?.length ?? 0) < 32) {
-      return { problem: 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_DOMAIN, 32자 이상의 SESSION_SECRET을 모두 설정하세요' };
+  if (env.GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_SECRET || env.GOOGLE_DOMAIN || env.GOOGLE_EMAILS) {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !(env.GOOGLE_DOMAIN || env.GOOGLE_EMAILS) || (env.SESSION_SECRET?.length ?? 0) < 32) {
+      return { problem: 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_DOMAIN(또는 GOOGLE_EMAILS), 32자 이상의 SESSION_SECRET을 모두 설정하세요' };
     }
     return { login: 'google', secret: env.SESSION_SECRET! };
   }

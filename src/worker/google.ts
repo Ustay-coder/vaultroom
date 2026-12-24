@@ -2,7 +2,7 @@ import type { Env } from './index.ts';
 import { readCookie, SESSION_COOKIE, SESSION_S, signedCookie } from './session.ts';
 
 /*
- * 회사 구글 계정 로그인(OpenID Connect 인증 코드 방식).
+ * 구글 계정 로그인(OpenID Connect 인증 코드 방식).
  * https://developers.google.com/identity/openid-connect/openid-connect
  */
 
@@ -46,9 +46,10 @@ export async function startLogin(env: Env, url: URL): Promise<Response> {
     nonce: flow.nonce,
     code_challenge: base64url(new Uint8Array(challenge)),
     code_challenge_method: 'S256',
-    hd: env.GOOGLE_DOMAIN!, // 계정 고르는 화면을 좁힐 뿐이다. 실제 확인은 돌아온 뒤에 한다.
     prompt: 'select_account',
   }).toString();
+  // 계정 고르는 화면을 좁힐 뿐이다. 실제 확인은 돌아온 뒤에 한다.
+  if (env.GOOGLE_DOMAIN && !env.GOOGLE_EMAILS) target.searchParams.set('hd', env.GOOGLE_DOMAIN);
   // 구글에서 돌아오는 요청에도 실려야 하므로 Lax다.
   const cookie = await signedCookie(FLOW_COOKIE, JSON.stringify(flow), { ...options(env, url), seconds: 600, path: FLOW_PATH, sameSite: 'Lax' });
   return redirect(target.toString(), cookie);
@@ -90,13 +91,23 @@ export async function finishLogin(request: Request, env: Env, url: URL): Promise
   if (!ISSUERS.includes(claims.iss ?? '') || claims.aud !== env.GOOGLE_CLIENT_ID || claims.nonce !== flow.nonce || !claims.exp || claims.exp * 1000 < Date.now()) {
     return fail('google');
   }
-  // 이메일 주소의 끝부분은 회사가 관리하는 계정이라는 증거가 아니다. hd만 믿는다.
-  if (claims.hd?.toLowerCase() !== env.GOOGLE_DOMAIN!.toLowerCase() || !claims.email_verified || !claims.email) return fail('account');
+  if (!claims.email || !claims.email_verified || !isAllowed(env, claims.email.toLowerCase(), claims.hd?.toLowerCase())) return fail('account');
 
   const name = cleanName(claims.name ?? '') || claims.email.split('@')[0]!;
   const response = redirect(flow.next, clear);
   response.headers.append('Set-Cookie', await signedCookie(SESSION_COOKIE, name, { ...options(env, url), seconds: SESSION_S }));
   return response;
+}
+
+/**
+ * 이메일 주소의 끝부분은 회사가 관리하는 계정이라는 증거가 아니므로 도메인은 hd로만 확인한다.
+ * 이메일은 구글이 주인을 보증하는 주소(Gmail이거나 hd가 있는 계정)일 때만 믿는다.
+ * https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
+ */
+function isAllowed(env: Env, email: string, hd: string | undefined): boolean {
+  if (hd && hd === env.GOOGLE_DOMAIN?.trim().toLowerCase()) return true;
+  const emails = (env.GOOGLE_EMAILS ?? '').toLowerCase().split(',').map((item) => item.trim());
+  return emails.includes(email) && (email.endsWith('@gmail.com') || Boolean(hd));
 }
 
 export const cleanName = (name: string) => name.replace(/\p{Cc}/gu, ' ').trim().slice(0, 40);
