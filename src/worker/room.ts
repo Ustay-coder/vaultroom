@@ -151,11 +151,16 @@ export class DocRoom extends DurableObject<Env> {
     return { ok: true, saved: true, message: '고치고 저장소에 커밋했습니다' };
   }
 
-  /** 이름을 바꾸기 전에 남은 수정을 저장한다. 다 저장됐으면 true. */
+  /** 이름을 바꾸거나 지우기 전에 남은 수정을 저장한다. 다 저장됐으면 true. */
   async flush(): Promise<boolean> {
     if (!this.#loaded) return true;
     await this.#enqueue(true).catch(() => {});
     return this.#save.kind === 'saved' || this.#save.kind === 'dirty';
+  }
+
+  /** 저장소가 바뀐 것을 기다리지 않고 바로 확인한다. 실패하면 열린 화면이 있는 동안 알람이 다시 확인한다. */
+  async pull() {
+    if (this.#loaded) await this.#enqueue(false).catch(() => {});
   }
 
   /** 저장소에서 파일이 옮겨졌다. 접속과 입력 중인 내용은 그대로 두고 저장할 곳만 바꾼다. */

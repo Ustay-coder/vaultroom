@@ -100,7 +100,7 @@ async function login(request: Request, key: string, url: URL) {
   });
 }
 
-/** 목록 보기(GET), 새 문서(POST), 이름 바꾸기(PATCH). */
+/** 목록 보기(GET), 새 문서(POST), 이름 바꾸기(PATCH), 삭제(DELETE). */
 async function docs(request: Request, env: Env, name: string) {
   const vault = env.VAULT.getByName(vaultName(env));
   const body = request.method === 'GET' ? null : await request.json<{ path?: unknown; to?: unknown }>().catch(() => null);
@@ -108,6 +108,7 @@ async function docs(request: Request, env: Env, name: string) {
   if (request.method === 'GET') result = await vault.list();
   else if (request.method === 'POST' && typeof body?.path === 'string') result = await vault.create(body.path, name);
   else if (request.method === 'PATCH' && typeof body?.path === 'string' && typeof body.to === 'string') result = await vault.rename(body.path, body.to, name);
+  else if (request.method === 'DELETE' && typeof body?.path === 'string') result = await vault.remove(body.path, name);
   else return new Response('bad request', { status: 400 });
   return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
 }

@@ -139,6 +139,61 @@ test('저장소에서 지워진 문서는 다시 만들기를 눌러야 저장�
   await eventually(() => expect(github.read('삭제.md')).toBe(ORIGINAL));
 });
 
+test('문서를 삭제하면 쓰던 글까지 기록에 남기고, 함께 보던 화면에 알리고, 바로 되돌릴 수 있다', async () => {
+  const path = '인사/버릴 글.md';
+  github.push(path, () => '처음 글\n');
+  const [page, other] = await Promise.all([join('지안', path), join('도윤', path)]);
+  const list = page.getByRole('navigation', { name: '문서 목록' });
+  await editor(page).waitFor();
+  await typeAfter(other, '처음 글', ' 덧붙인 글');
+  await editor(page).getByText('덧붙인 글').waitFor();
+
+  const dialog = page.getByRole('dialog', { name: "'버릴 글' 문서를 삭제할까요?" });
+  await page.getByRole('button', { name: '삭제', exact: true }).click();
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.delete.png` });
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ state: 'hidden' });
+  expect(github.read(path)).toBeDefined();
+
+  await page.getByRole('button', { name: '삭제', exact: true }).click();
+  github.setDown(true);
+  await dialog.getByRole('button', { name: '삭제하기' }).click();
+  await eventually(async () => expect(await dialog.getByRole('alert').textContent()).not.toBe(''));
+  github.setDown(false);
+  expect(github.read(path)).toBeDefined();
+
+  // 삭제 커밋을 올리는 순간 다른 커밋이 끼어들어도 그 커밋을 되돌리지 않는다.
+  let last: string | undefined;
+  github.onceBeforeRefUpdate(() => {
+    last = github.read(path);
+    github.push('끼어든 글.md', () => '글');
+  });
+  await dialog.getByRole('button', { name: '삭제하기' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  expect(last).toBe('처음 글 덧붙인 글\n');
+  expect(github.read(path)).toBeUndefined();
+  expect(github.read('끼어든 글.md')).toBe('글');
+  expect(github.commits.at(-1)!.message).toBe(`${path} 삭제\n\n편집: 지안`);
+  await list.getByRole('link', { name: '버릴 글' }).waitFor({ state: 'detached' });
+  for (const each of [page, other]) await each.getByText('이 문서가 삭제됐습니다').waitFor();
+  expect(await page.getByRole('button', { name: '삭제', exact: true }).isVisible()).toBe(false);
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.deleted.png` });
+  const again = await page.request.delete(`${app.url}/api/docs`, { data: { path } });
+  expect(again.status()).toBe(409);
+
+  await page.getByRole('button', { name: '이 내용으로 다시 만들기' }).click();
+  await eventually(() => expect(github.read(path)).toBe('처음 글 덧붙인 글\n'));
+  await other.getByText('이 문서가 삭제됐습니다').waitFor({ state: 'hidden' });
+
+  // 지운 이름으로 새 문서를 만들면 옛 내용이 섞이지 않는다.
+  expect((await page.request.delete(`${app.url}/api/docs`, { data: { path } })).status()).toBe(200);
+  expect((await page.request.post(`${app.url}/api/docs`, { data: { path } })).status()).toBe(200);
+  const fresh = await join('하린', path);
+  await editor(fresh).waitFor();
+  await eventually(async () => expect(await editor(fresh).innerText()).not.toContain('글'));
+  expect(github.read(path)).toBe('');
+});
+
 test('GitHub가 멈춘 동안 쓴 글은 복구된 뒤 저장된다', async () => {
   const page = await join('지안', '장애.md');
   await editor(page).waitFor();
@@ -286,7 +341,7 @@ test('이름을 바꾸는 동안에도 여럿이 쓴 글과 외부 커밋이 남
 
 test('로그인하지 않은 요청과 다른 사이트의 요청을 막는다', async () => {
   expect((await fetch(`${app.url}/ws/${encodeURIComponent('동시.md')}`, { headers: { upgrade: 'websocket' } }).catch(() => ({ status: 401 }))).status).toBe(401);
-  for (const method of ['GET', 'POST', 'PATCH']) expect((await fetch(`${app.url}/api/docs`, { method })).status).toBe(401);
+  for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) expect((await fetch(`${app.url}/api/docs`, { method })).status).toBe(401);
   expect((await fetch(`${app.url}/api/session`, { headers: { cookie: 'vaultroom_session=x.9999999999.00' } })).status).toBe(401);
   expect((await fetch(`${app.url}/api/login`, { method: 'POST', body: JSON.stringify({ name: 'x', key: 'wrong' }) })).status).toBe(401);
   expect((await fetch(`${app.url}/api/login`, { method: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' })).status).toBe(403);

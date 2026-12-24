@@ -127,11 +127,14 @@ test('정한 폴더 밖의 문서는 보이지도 열리지도 않는다', async
   const api = page.request;
   expect((await api.get(`${app.url}/api/files/${encodeURIComponent('강의/비밀.md')}`)).status()).toBe(400);
   expect((await api.get(`${app.url}/ws/${encodeURIComponent('강의/비밀.md')}`, { headers: { upgrade: 'websocket' } })).status()).toBe(400);
-  const change = (method: 'post' | 'patch', data: object) => api[method](`${app.url}/api/docs`, { data }).then((res) => res.status());
+  const change = (method: 'post' | 'patch' | 'delete', data: object) => api[method](`${app.url}/api/docs`, { data }).then((res) => res.status());
   expect(await change('post', { path: '강의/새 글.md' })).toBe(409);
   expect(await change('post', { path: '회사/../강의/새 글.md' })).toBe(409);
   expect(await change('patch', { path: '강의/비밀.md', to: '회사/비밀.md' })).toBe(409);
   expect(await change('patch', { path: '회사/전략/예산.md', to: '강의/예산.md' })).toBe(409);
+  expect(await change('delete', { path: '강의/비밀.md' })).toBe(409);
+  expect(await change('delete', { path: '회사/../강의/비밀.md' })).toBe(409);
+  expect(github.read('강의/비밀.md')).toBeDefined();
 
   await page.getByRole('button', { name: '새 문서' }).click();
   expect(await page.getByLabel('폴더').inputValue()).toBe('전략');

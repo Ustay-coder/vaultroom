@@ -24,6 +24,7 @@
         <button id="menu" type="button" aria-expanded="false" aria-controls="sidebar">문서 목록</button>
         <strong id="title"></strong>
         <button id="rename" type="button">이름 바꾸기</button>
+        <button id="delete" type="button" hidden>삭제</button>
         <ul id="people" aria-label="접속 중인 사람"></ul>
         <span id="status" role="status"></span>
         <button id="image" type="button" disabled>그림 넣기</button>
@@ -40,7 +41,7 @@
       </nav>
       <div id="content">
         <section id="removed" class="notice" role="alert" hidden>
-          <p>저장소에서 이 문서가 삭제됐습니다. 지금 보이는 내용은 저장되지 않습니다.</p>
+          <p>이 문서가 삭제됐습니다. 지금 보이는 내용은 저장되지 않습니다.</p>
           <button type="button">이 내용으로 다시 만들기</button>
         </section>
         <section id="conflict" class="notice" role="alert" hidden>
@@ -65,6 +66,17 @@
         <div class="actions">
           <button type="button" value="cancel">취소</button>
           <button id="name-submit"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-help">
+      <form method="dialog">
+        <h2 id="delete-title"></h2>
+        <p id="delete-help">모든 사람의 목록에서 사라지고, 다른 문서에 있는 이 문서의 링크는 끊어집니다. 지운 내용은 GitHub 기록에 남습니다.</p>
+        <p id="delete-error" role="alert"></p>
+        <div class="actions">
+          <button autofocus>취소</button>
+          <button id="delete-submit" type="button">삭제하기</button>
         </div>
       </form>
     </dialog>
