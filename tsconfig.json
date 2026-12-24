@@ -11,5 +11,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src/worker", "src/shared", "test", "*.ts"]
+  "include": ["src/worker", "src/shared", "scripts", "test", "*.ts"]
 }
