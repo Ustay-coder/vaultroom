@@ -56,6 +56,9 @@ export default {
     if (!name) return Response.json({ login: setup.login }, { status: 401 });
     if (url.pathname === '/api/session') return Response.json({ name, defaultDoc: env.DEFAULT_DOC, folder: folderPrefix(env.VAULT_FOLDER) });
     if (url.pathname === '/api/docs') return docs(request, env, name);
+    if (url.pathname === '/api/search' && request.method === 'GET') {
+      return Response.json(await env.VAULT.getByName(vaultName(env)).search(url.searchParams.get('q') ?? ''));
+    }
     if (url.pathname.startsWith('/api/files/') && request.method === 'GET') return file(env, url);
     if (url.pathname.startsWith('/ws/')) return connect(request, env, url, name);
     return new Response('not found', { status: 404 });

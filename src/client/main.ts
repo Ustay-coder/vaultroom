@@ -12,6 +12,7 @@ import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus } from '
 import { findHash, linkTarget } from '../shared/links.ts';
 import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
+import { setupSearch } from './search.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const COLORS = ['#c2410c', '#0f766e', '#7c3aed', '#be185d', '#1d4ed8', '#4d7c0f'];
@@ -25,6 +26,7 @@ async function start() {
   $('#logout').onclick = async () => {
     if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload();
   };
+  setupSearch(folder);
   const docs = await showDocs(folder);
   const asked = new URLSearchParams(location.search).get('doc');
   // 목록을 못 읽었으면 기본 문서가 없다고 단정하지 않는다.
