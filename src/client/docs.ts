@@ -16,6 +16,7 @@ export interface Docs {
   setCurrent(path: string): void;
   refresh(): Promise<void>;
   askRename(path: string): void;
+  askDelete(path: string): void;
 }
 
 const byName = new Intl.Collator('ko', { numeric: true }).compare;
@@ -112,6 +113,25 @@ export async function showDocs(top: string): Promise<Docs> {
         if (res.ok) await refresh();
         return res;
       });
+    },
+    askDelete(path) {
+      const dialog = $<HTMLDialogElement>('#delete-dialog');
+      const submit = $<HTMLButtonElement>('#delete-submit');
+      const error = $('#delete-error');
+      $('#delete-title').textContent = `'${titleOf(path)}' 문서를 삭제할까요?`;
+      error.textContent = '';
+      submit.disabled = false;
+      submit.onclick = async () => {
+        error.textContent = '';
+        submit.disabled = true;
+        const res = await send('DELETE', { path }).catch(() => null);
+        submit.disabled = false;
+        if (!res?.ok) return void (error.textContent = res ? await res.text() : '서버에 연결하지 못했습니다. 다시 해 주세요.');
+        // 화면은 그대로 두어 잘못 지웠으면 바로 다시 만들 수 있게 한다.
+        dialog.close();
+        await refresh();
+      };
+      dialog.showModal();
     },
   };
 }

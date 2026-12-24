@@ -108,8 +108,7 @@ export class Vault extends DurableObject<Env> {
       if (!isDocPath(from) || !isNewDocPath(to) || !this.#isShown(from) || !this.#isShown(to)) throw new Refused('쓸 수 없는 이름입니다');
       if (from === to) return { path: to, relinked: 0 };
       await this.#tree(); // 앞서 끝내지 못한 이동이 있으면 여기서 정리된다.
-      const room = this.#row(from)?.room;
-      if (room && !(await this.#stub(room).flush())) throw new Refused('이 문서에 아직 저장하지 못한 내용이 있습니다. 저장된 뒤 다시 해 주세요');
+      await this.#flush(from);
 
       const relinked = await this.#repo.rename(
         from,
@@ -124,6 +123,27 @@ export class Vault extends DurableObject<Env> {
       await this.#finishMove({ from, to });
       return { path: to, relinked };
     });
+  }
+
+  /** 열어 둔 화면에는 삭제됐다고 알리고, 거기서 다시 만들 수 있게 내용을 남겨 둔다. */
+  remove(path: string, editor: string): Promise<Result<{ path: string }>> {
+    return this.#enqueue(async () => {
+      if (!isDocPath(path) || !this.#isShown(path)) throw new Refused('삭제할 수 없는 문서입니다');
+      await this.#tree(); // 앞서 끝내지 못한 이동이 있으면 여기서 정리된다.
+      const room = await this.#flush(path);
+      await this.#repo.remove(path, editor, (tree) => {
+        if (!tree.entries.some((e) => e.path === path)) throw new Refused('저장소에 이 문서가 없습니다. 이미 삭제됐을 수 있습니다');
+      });
+      if (room) await this.#stub(room).pull();
+      return { path };
+    });
+  }
+
+  /** 옮기거나 지우기 전에, 웹에서 쓰던 글까지 저장소 기록에 남긴다. 문서를 맡은 편집 서버를 돌려준다. */
+  async #flush(path: string): Promise<string | undefined> {
+    const room = this.#row(path)?.room;
+    if (room && !(await this.#stub(room).flush())) throw new Refused('이 문서에 아직 저장하지 못한 내용이 있습니다. 저장된 뒤 다시 해 주세요');
+    return room;
   }
 
   /** 문서를 맡은 편집 서버. room은 이미 열어 둔 화면이 다시 접속할 때 보낸다. */

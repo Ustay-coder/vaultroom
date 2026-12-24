@@ -45,7 +45,7 @@ header { grid-column: 1 / -1; }
 #search { display: flex; justify-content: space-between; margin-bottom: 8px; color: var(--quiet); }
 #search kbd { font: inherit; font-size: 13px; }
 #list-note { margin: 8px 4px; color: var(--quiet); font-size: 13px; }
-#list-note:empty, #name-error:empty, #name-help:empty { display: none; }
+#list-note:empty, #name-error:empty, #delete-error:empty, #name-help:empty { display: none; }
 #tree ul { list-style: none; margin: 0; padding: 0; }
 #tree ul ul { padding-left: 14px; }
 #tree a, #tree summary { display: block; padding: 5px 8px; border-radius: 6px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
@@ -61,7 +61,7 @@ dialog form { display: grid; gap: 14px; }
 dialog h2 { margin: 0; font-size: 20px; }
 dialog label { display: grid; gap: 6px; }
 dialog p { margin: 0; font-size: 14px; color: var(--quiet); }
-#name-error, #login-error { color: var(--error); }
+#name-error, #delete-error, #login-error { color: var(--error); }
 #agents-dialog { width: min(640px, calc(100vw - 32px)); }
 #agents-dialog[open] { display: grid; gap: 16px; }
 #agents-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -86,6 +86,7 @@ dialog p { margin: 0; font-size: 14px; color: var(--quiet); }
 mark { background: none; color: var(--accent); font-weight: 600; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 #name-submit { background: var(--accent); color: var(--page); border-color: transparent; }
+#delete-submit { background: var(--error); color: var(--page); border-color: transparent; }
 button:disabled { opacity: 0.6; cursor: default; }
 @media (max-width: 760px) {
   #app { grid-template-columns: minmax(0, 1fr); }

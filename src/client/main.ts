@@ -110,6 +110,7 @@ function open(path: string, name: string, docs: Docs, folder: string) {
     provider.ws?.send(encoding.toUint8Array(encoder));
   };
   $('#rename').onclick = () => docs.askRename(path);
+  $('#delete').onclick = () => docs.askDelete(path);
   $('#save').onclick = () => send('save');
   $('#removed button').onclick = () => send('restore');
   $('#conflict > button').onclick = () => send('dismiss-conflict');
@@ -176,6 +177,8 @@ function renderStatus(room: RoomStatus | null, connected: boolean) {
       : room.isNew && save.kind === 'saved'
         ? '아직 없는 문서입니다. 글을 쓰면 만들어집니다.'
         : { saved: '저장됨', dirty: '저장 대기 중', saving: '저장하는 중', removed: '저장 안 됨', error: `저장소 오류: ${save.kind === 'error' ? save.message : ''}` }[save.kind];
+  // 저장소에 있는 문서만 지울 수 있다.
+  $('#delete').hidden = !save || room!.isNew || save.kind === 'removed';
   $('#removed').hidden = save?.kind !== 'removed';
   $('#conflict').hidden = !room?.conflict;
   $('#conflict-web').textContent = room?.conflict?.web ?? '';

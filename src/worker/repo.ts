@@ -20,7 +20,7 @@ const MAX_ROUNDS = 3;
 export const isReadableDoc = (entry: Entry) => entry.path.endsWith('.md') && entry.mode !== '120000';
 const isVisible = (path: string) => path.split('/').every((part) => !part.startsWith('.'));
 
-/** 저장소 전체를 다루는 작업. 파일 목록과 이름 바꾸기. */
+/** 저장소 전체를 다루는 작업. 파일 목록, 이름 바꾸기, 삭제. */
 export class GitHubRepo {
   #head: { etag: string; commit: string } | null = null;
   #tree: Tree | null = null;
@@ -53,17 +53,23 @@ export class GitHubRepo {
         { path: to, mode: file.mode, type: 'blob', ...(own === undefined ? { sha: file.sha } : { content: own }) },
         ...[...edited].map(([path, content]) => ({ path, mode: tree.entries.find((e) => e.path === path)!.mode, type: 'blob', content })),
       ];
-      const next = await this.#json<{ sha: string }>('이름을 바꾸지', '/git/trees', { base_tree: tree.commit, tree: changes });
       const links = edited.size ? `링크를 고친 문서: ${edited.size}개\n` : '';
-      const commit = await this.#json<{ sha: string }>('이름을 바꾸지', '/git/commits', {
-        message: `${from} 이름을 ${to}로 변경\n\n${links}편집: ${editor}`,
-        tree: next.sha,
-        parents: [tree.commit],
-      });
+      const commit = await this.#commit('이름을 바꾸지', tree, changes, `${from} 이름을 ${to}로 변경\n\n${links}편집: ${editor}`);
       beforePublish();
-      if (await this.#publish(commit.sha)) return edited.size;
+      if (await this.#publish(commit)) return edited.size;
     }
     throw new RemoteError('저장소가 계속 바뀌어 이름을 바꾸지 못했습니다. 잠시 뒤 다시 해 주세요');
+  }
+
+  /** 파일을 지우는 커밋을 올린다. check는 rename과 같다. 지운 내용은 저장소 기록에 남는다. */
+  async remove(path: string, editor: string, check: (tree: Tree) => void): Promise<void> {
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const tree = await this.tree();
+      check(tree);
+      const { mode } = tree.entries.find((e) => e.path === path)!;
+      if (await this.#publish(await this.#commit('문서를 삭제하지', tree, [{ path, mode, type: 'blob', sha: null }], `${path} 삭제\n\n편집: ${editor}`))) return;
+    }
+    throw new RemoteError('저장소가 계속 바뀌어 삭제하지 못했습니다. 잠시 뒤 다시 해 주세요');
   }
 
   /** 이름을 바꾸면 내용이 달라지는 문서와 그 새 내용. */
@@ -120,6 +126,12 @@ export class GitHubRepo {
       const blob = data.repository![`d${n}`];
       return blob && !blob.isTruncated ? blob.text : null;
     });
+  }
+
+  /** tree에서 changes만 바꾼 커밋을 만든다. publish하기 전에는 아무에게도 보이지 않는다. */
+  async #commit(what: string, tree: Tree, changes: object[], message: string): Promise<string> {
+    const next = await this.#json<{ sha: string }>(what, '/git/trees', { base_tree: tree.commit, tree: changes });
+    return (await this.#json<{ sha: string }>(what, '/git/commits', { message, tree: next.sha, parents: [tree.commit] })).sha;
   }
 
   /** 브랜치를 새 커밋으로 옮긴다. 다른 커밋이 먼저 올라왔으면 아무것도 바꾸지 않고 false를 돌려준다. */
