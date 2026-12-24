@@ -1,0 +1,144 @@
+import { folderOf, newDocPath, titleOf } from '../shared/path.ts';
+
+const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const REFRESH_MS = 15_000;
+const CLOSED_KEY = 'vaultroom-closed-folders';
+
+export const docUrl = (path: string) => `/?doc=${encodeURIComponent(path)}`;
+
+export interface Docs {
+  /** 목록을 아직 못 읽었으면 null. */
+  has(path: string): boolean | null;
+  setCurrent(path: string): void;
+  refresh(): Promise<void>;
+  askRename(path: string): void;
+}
+
+const byName = new Intl.Collator('ko', { numeric: true }).compare;
+
+export async function showDocs(): Promise<Docs> {
+  let docs: string[] | null = null;
+  let current = '';
+  const closed = new Set<string>(JSON.parse(sessionStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
+
+  const render = () => {
+    const folders = new Set<string>();
+    for (const doc of docs ?? []) {
+      for (let folder = folderOf(doc); folder; folder = folderOf(folder.slice(0, -1))) folders.add(folder);
+    }
+    $('#folders').replaceChildren(
+      ...[...folders].sort(byName).map((folder) => Object.assign(document.createElement('option'), { value: folder.slice(0, -1) })),
+    );
+
+    const list = (parent: string): HTMLUListElement => {
+      const ul = document.createElement('ul');
+      for (const folder of [...folders].filter((f) => folderOf(f.slice(0, -1)) === parent).sort(byName)) {
+        const details = document.createElement('details');
+        details.open = !closed.has(folder) || current.startsWith(folder);
+        const summary = document.createElement('summary');
+        summary.textContent = folder.slice(parent.length, -1);
+        summary.addEventListener('click', () => {
+          if (details.open) closed.add(folder);
+          else closed.delete(folder);
+          sessionStorage.setItem(CLOSED_KEY, JSON.stringify([...closed]));
+        });
+        details.append(summary, list(folder));
+        ul.append(wrap(details));
+      }
+      for (const doc of (docs ?? []).filter((d) => folderOf(d) === parent).sort((a, b) => byName(titleOf(a), titleOf(b)))) {
+        const a = document.createElement('a');
+        a.href = docUrl(doc);
+        a.textContent = titleOf(doc);
+        if (doc === current) a.setAttribute('aria-current', 'page');
+        ul.append(wrap(a));
+      }
+      return ul;
+    };
+    $('#tree').replaceChildren(list(''));
+  };
+
+  const refresh = async () => {
+    const res = await fetch('/api/docs').catch(() => null);
+    if (!res?.ok) {
+      $('#list-note').textContent = `목록을 새로 읽지 못했습니다. ${res ? await res.text() : ''}`;
+      return;
+    }
+    const next = ((await res.json()) as { docs: string[] }).docs;
+    $('#list-note').textContent = next.length ? '' : '아직 문서가 없습니다.';
+    if (JSON.stringify(next) === JSON.stringify(docs)) return;
+    docs = next;
+    render();
+  };
+
+  $('#create').onclick = () =>
+    ask({ title: '새 문서', submit: '만들기', help: '', name: '', folder: folderOf(current).slice(0, -1) }, async (path) => {
+      const res = await send('POST', { path });
+      if (res.ok) location.href = docUrl(path);
+      return res;
+    });
+  $('#menu').onclick = () => {
+    const open = $('#app').classList.toggle('menu-open');
+    $('#menu').setAttribute('aria-expanded', String(open));
+  };
+  setInterval(() => document.visibilityState === 'visible' && void refresh(), REFRESH_MS);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void refresh());
+  await refresh();
+
+  return {
+    has: (path) => docs && docs.includes(path),
+    setCurrent(path) {
+      current = path;
+      render();
+    },
+    refresh,
+    askRename(path) {
+      const help = '이 문서를 가리키는 다른 문서의 링크도 함께 고칩니다.';
+      ask({ title: '이름 바꾸기', submit: '바꾸기', help, name: titleOf(path), folder: folderOf(path).slice(0, -1) }, async (to) => {
+        const res = await send('PATCH', { path, to });
+        // 열린 화면의 이름과 주소는 편집 서버가 알려 주는 대로 바뀐다.
+        if (res.ok) await refresh();
+        return res;
+      });
+    },
+  };
+}
+
+function wrap(child: HTMLElement) {
+  const li = document.createElement('li');
+  li.append(child);
+  return li;
+}
+
+const send = (method: string, body: unknown) => fetch('/api/docs', { method, body: JSON.stringify(body) });
+
+function ask(
+  text: { title: string; submit: string; help: string; name: string; folder: string },
+  run: (path: string) => Promise<Response>,
+) {
+  const dialog = $<HTMLDialogElement>('#name-dialog');
+  const form = dialog.querySelector('form')!;
+  const submit = $<HTMLButtonElement>('#name-submit');
+  const error = $('#name-error');
+  const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+  $('#name-title').textContent = text.title;
+  $('#name-help').textContent = text.help;
+  submit.textContent = text.submit;
+  submit.disabled = false;
+  error.textContent = '';
+  input('name').value = text.name;
+  input('folder').value = text.folder;
+  form.querySelector<HTMLButtonElement>('[value=cancel]')!.onclick = () => dialog.close();
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const target = newDocPath(input('folder').value, input('name').value);
+    if ('error' in target) return void (error.textContent = target.error);
+    error.textContent = '';
+    submit.disabled = true;
+    const res = await run(target.path).catch(() => null);
+    submit.disabled = false;
+    if (res?.ok) dialog.close();
+    else error.textContent = res ? await res.text() : '서버에 연결하지 못했습니다. 다시 해 주세요.';
+  };
+  dialog.showModal();
+  input('name').select();
+}

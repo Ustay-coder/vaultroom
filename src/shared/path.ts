@@ -3,3 +3,26 @@ export function isDocPath(path: string): boolean {
   if (!path.endsWith('.md') || path.length > 500 || /[\\\u0000-\u001f\u007f]/.test(path)) return false;
   return path.split('/').every((part) => part !== '' && !part.startsWith('.'));
 }
+
+/** 맥과 윈도우는 대소문자와 한글 조합 방식만 다른 이름을 같은 파일로 본다. */
+export const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
+
+export const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
+export const titleOf = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
+
+/**
+ * 사람이 입력한 폴더와 이름으로 새 문서 경로를 만든다.
+ * 옵시디언 링크와 윈도우에서 쓸 수 없는 이름은 받지 않는다.
+ */
+export function newDocPath(folder: string, name: string): { path: string } | { error: string } {
+  const parts = folder.split('/').map((part) => part.trim()).filter(Boolean);
+  const title = name.trim().replace(/\.md$/i, '').trim();
+  if (!title) return { error: '이름을 입력하세요' };
+  const path = [...parts, `${title}.md`].join('/').normalize('NFC');
+  return isNewDocPath(path) ? { path } : { error: '이름에 / \\ : * ? " < > | # ^ [ ] 를 쓰거나 점으로 시작하고 끝낼 수 없습니다' };
+}
+
+export function isNewDocPath(path: string): boolean {
+  if (!isDocPath(path) || path !== path.normalize('NFC') || /[:*?"<>|#^[\]]/.test(path)) return false;
+  return path.replace(/\.md$/, '').split('/').every((part) => part.trim() === part && !part.endsWith('.'));
+}

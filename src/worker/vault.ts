@@ -1,0 +1,160 @@
+import { DurableObject } from 'cloudflare:workers';
+import { isDocPath, isNewDocPath, pathKey } from '../shared/path.ts';
+import { configOf, GitHubDoc, RemoteError } from './github.ts';
+import type { Env } from './index.ts';
+import { GitHubRepo, type Tree } from './repo.ts';
+
+export type Result<T> = ({ ok: true } & T) | { ok: false; status: number; message: string };
+
+/** 사용자가 고칠 수 있는 이유로 거절할 때 던진다. */
+class Refused extends Error {}
+
+interface Move {
+  from: string;
+  to: string;
+}
+
+/**
+ * 볼트 하나의 목록과 이름을 관리한다.
+ *
+ * 편집 서버(room)는 경로가 아니라 고유한 id로 찾는다. 이름을 바꿔도 같은 편집 서버를 계속 쓰므로
+ * 그 순간 입력하던 글이 사라지지 않는다. 옛 경로는 alias로 남겨, 끊겼다 돌아온 사람과 옛 주소도 같은 문서로 보낸다.
+ */
+export class Vault extends DurableObject<Env> {
+  #repo: GitHubRepo;
+  #running: Promise<unknown> = Promise.resolve();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.#repo = new GitHubRepo(configOf(env));
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (path TEXT PRIMARY KEY, room TEXT NOT NULL, alias INTEGER NOT NULL)');
+  }
+
+  list(): Promise<Result<{ docs: string[] }>> {
+    return this.#enqueue(async () => {
+      const tree = await this.#tree();
+      return { docs: tree.entries.map((e) => e.path).filter(isDocPath) };
+    });
+  }
+
+  create(path: string, editor: string): Promise<Result<{ path: string }>> {
+    return this.#enqueue(async () => {
+      if (!isNewDocPath(path)) throw new Refused('쓸 수 없는 이름입니다');
+      checkFree(await this.#tree(), path);
+      const doc = new GitHubDoc(configOf(this.env), path);
+      const saved = await doc.write({ id: crypto.randomUUID(), text: '', baseSha: null, editors: [editor] });
+      if (saved === 'stale') throw new Refused('같은 이름의 문서가 이미 있습니다');
+      this.#dropAlias(path);
+      return { path };
+    });
+  }
+
+  rename(from: string, to: string, editor: string): Promise<Result<{ path: string; relinked: number }>> {
+    return this.#enqueue(async () => {
+      if (!isDocPath(from) || !isNewDocPath(to)) throw new Refused('쓸 수 없는 이름입니다');
+      if (from === to) return { path: to, relinked: 0 };
+      await this.#tree(); // 앞서 끝내지 못한 이동이 있으면 여기서 정리된다.
+      const room = this.#row(from)?.room;
+      if (room && !(await this.#stub(room).flush())) throw new Refused('이 문서에 아직 저장하지 못한 내용이 있습니다. 저장된 뒤 다시 해 주세요');
+
+      const relinked = await this.#repo.rename(
+        from,
+        to,
+        editor,
+        (tree) => {
+          if (!tree.entries.some((e) => e.path === from)) throw new Refused('저장소에 이 문서가 없습니다. 먼저 저장해 주세요');
+          checkFree(tree, to, from);
+        },
+        () => this.ctx.storage.kv.put<Move>('move', { from, to }),
+      );
+      await this.#finishMove({ from, to });
+      return { path: to, relinked };
+    });
+  }
+
+  /** 문서를 맡은 편집 서버. room은 이미 열어 둔 화면이 다시 접속할 때 보낸다. */
+  async resolve(path: string, room: string | null): Promise<{ room: string; path: string }> {
+    if (room) {
+      const [known] = this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE room = ? AND alias = 0', room).toArray();
+      if (known) return { room, path: known.path };
+    }
+    // 옛 이름으로 새 문서가 생겼는지는 저장소를 봐야 안다. 볼 수 없으면 옮긴 문서로 보낸다.
+    if (this.#row(path)?.alias) await this.list();
+    const row = this.#row(path);
+    if (!row) {
+      this.#setRow(path, path, false);
+      return { room: path, path };
+    }
+    if (!row.alias) return { room: row.room, path };
+    const { path: current } = this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE room = ? AND alias = 0', row.room).one();
+    return { room: row.room, path: current };
+  }
+
+  /** 최신 파일 목록. 읽을 때마다 끝내지 못한 이동과 쓸모없어진 옛 이름을 정리한다. */
+  async #tree(): Promise<Tree> {
+    const tree = await this.#repo.tree();
+    const has = (path: string) => tree.entries.some((e) => e.path === path);
+    const move = this.ctx.storage.kv.get<Move>('move');
+    if (move) {
+      if (has(move.to) && !has(move.from)) await this.#finishMove(move);
+      else this.ctx.storage.kv.delete('move');
+    }
+    for (const { path } of this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE alias = 1').toArray()) {
+      if (has(path)) this.#dropAlias(path);
+    }
+    return tree;
+  }
+
+  async #finishMove({ from, to }: Move) {
+    const room = this.#row(from)?.room ?? from;
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec('DELETE FROM rooms WHERE path = ? OR (alias = 1 AND room = (SELECT room FROM rooms WHERE path = ? AND alias = 0))', to, to);
+      this.#setRow(to, room, false);
+      this.#setRow(from, room, true);
+    });
+    await this.#stub(room).moveTo(to);
+    this.ctx.storage.kv.delete('move');
+  }
+
+  /** 옛 이름에 새 문서가 생겼다. 옮긴 문서와 섞이지 않게 새 편집 서버를 준다. */
+  #dropAlias(path: string) {
+    if (this.#row(path)?.alias) this.#setRow(path, `${path}#${crypto.randomUUID()}`, false);
+  }
+
+  #row(path: string) {
+    const row = this.ctx.storage.sql.exec<{ room: string; alias: number }>('SELECT room, alias FROM rooms WHERE path = ?', path).toArray()[0];
+    return row && { room: row.room, alias: row.alias === 1 };
+  }
+
+  #setRow(path: string, room: string, alias: boolean) {
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO rooms (path, room, alias) VALUES (?, ?, ?)', path, room, alias ? 1 : 0);
+  }
+
+  #stub(room: string) {
+    return this.env.DOC_ROOM.getByName(roomName(this.env, room));
+  }
+
+  /** 목록을 바꾸는 작업은 한 번에 하나만 돈다. */
+  #enqueue<T extends object>(work: () => Promise<T>): Promise<Result<T>> {
+    const run = this.#running.then(async (): Promise<Result<T>> => {
+      try {
+        return { ok: true, ...(await work()) };
+      } catch (error) {
+        if (error instanceof Refused) return { ok: false, status: 409, message: error.message };
+        if (error instanceof RemoteError) return { ok: false, status: 502, message: error.message };
+        console.error('vault failed', error);
+        return { ok: false, status: 500, message: '작업을 끝내지 못했습니다. 잠시 뒤 다시 해 주세요' };
+      }
+    });
+    this.#running = run;
+    return run;
+  }
+}
+
+function checkFree(tree: Tree, path: string, except?: string) {
+  const key = pathKey(path);
+  if (tree.entries.some((e) => e.path !== except && pathKey(e.path) === key)) throw new Refused('같은 이름의 문서가 이미 있습니다');
+}
+
+export const vaultName = (env: Env) => `${env.GITHUB_REPO}@${env.GITHUB_BRANCH}`;
+export const roomName = (env: Env, room: string) => `${vaultName(env)}:${room}`;

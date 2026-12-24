@@ -1,3 +1,5 @@
+import type { Env } from './index.ts';
+
 export interface RemoteFile {
   text: string;
   sha: string;
@@ -22,6 +24,20 @@ export interface RemoteDoc {
 
 export class RemoteError extends Error {}
 
+export interface GitHubConfig {
+  api: string;
+  token: string;
+  repo: string;
+  branch: string;
+}
+
+export const configOf = (env: Env): GitHubConfig => ({
+  api: env.GITHUB_API_URL,
+  token: env.GITHUB_TOKEN,
+  repo: env.GITHUB_REPO,
+  branch: env.GITHUB_BRANCH,
+});
+
 /** GitHub Contents API는 1MB가 넘는 파일의 내용을 돌려주지 않는다. */
 export const MAX_BYTES = 1_000_000;
 
@@ -31,18 +47,18 @@ export class GitHubDoc implements RemoteDoc {
   #cached: { etag: string; file: RemoteFile } | null = null;
 
   constructor(
-    private readonly config: { api: string; token: string; repo: string; branch: string },
+    private readonly config: GitHubConfig,
     private readonly path: string,
   ) {}
 
   async read(): Promise<RemoteFile | null> {
-    const res = await this.#request(`${this.#contents()}?ref=${encodeURIComponent(this.config.branch)}`, {
+    const res = await githubRequest(this.config, `${this.#contents()}?ref=${encodeURIComponent(this.config.branch)}`, {
       headers: this.#cached ? { 'If-None-Match': this.#cached.etag } : {},
     });
     if (res.status === 304 && this.#cached) return this.#cached.file;
     if (res.status === 404) {
       // 권한이 없거나 저장소 이름이 틀려도 404다. 파일이 지워진 것으로 오해하지 않도록 브랜치를 확인한다.
-      const branch = await this.#request(`/repos/${this.config.repo}/branches/${encodeURIComponent(this.config.branch)}`);
+      const branch = await githubRequest(this.config, `/repos/${this.config.repo}/branches/${encodeURIComponent(this.config.branch)}`);
       if (!branch.ok) throw new RemoteError(`저장소나 브랜치를 읽을 수 없습니다 (${branch.status})`);
       this.#cached = null;
       return null;
@@ -52,7 +68,9 @@ export class GitHubDoc implements RemoteDoc {
     if (body.type !== 'file' || body.encoding !== 'base64' || body.content === undefined) {
       throw new RemoteError('1MB가 넘거나 일반 파일이 아닌 문서는 열 수 없습니다');
     }
-    const file = { text: decode(body.content), sha: body.sha };
+    const text = decodeBase64(body.content);
+    if (text === null) throw new RemoteError('UTF-8이 아닌 문서는 열 수 없습니다');
+    const file = { text, sha: body.sha };
     const etag = res.headers.get('etag');
     this.#cached = etag ? { etag, file } : null;
     return file;
@@ -62,7 +80,7 @@ export class GitHubDoc implements RemoteDoc {
     const bytes = new TextEncoder().encode(save.text);
     if (bytes.length > MAX_BYTES) throw new RemoteError('문서가 1MB를 넘어 저장할 수 없습니다');
     const editors = save.editors.length ? `편집: ${save.editors.join(', ')}\n\n` : '';
-    const res = await this.#request(this.#contents(), {
+    const res = await githubRequest(this.config, this.#contents(), {
       method: 'PUT',
       body: JSON.stringify({
         message: `${this.path} ${save.baseSha ? '수정' : '추가'}\n\n${editors}Vaultroom-Save: ${save.id}`,
@@ -79,7 +97,7 @@ export class GitHubDoc implements RemoteDoc {
 
   async findSaves(ids: string[]) {
     const query = new URLSearchParams({ sha: this.config.branch, path: this.path, per_page: '100' });
-    const res = await this.#request(`/repos/${this.config.repo}/commits?${query}`);
+    const res = await githubRequest(this.config, `/repos/${this.config.repo}/commits?${query}`);
     if (!res.ok) throw new RemoteError(`GitHub 이력을 읽지 못했습니다 (${res.status})`);
     const commits = await res.json<{ commit: { message: string } }[]>();
     const seen = new Set(commits.map((c) => SAVE_ID.exec(c.commit.message)?.[1]));
@@ -89,33 +107,39 @@ export class GitHubDoc implements RemoteDoc {
   #contents() {
     return `/repos/${this.config.repo}/contents/${this.path.split('/').map(encodeURIComponent).join('/')}`;
   }
+}
 
-  async #request(path: string, init: RequestInit = {}) {
-    try {
-      return await fetch(this.config.api + path, {
-        ...init,
-        cache: 'no-store',
-        signal: AbortSignal.timeout(20_000),
-        headers: {
-          Accept: 'application/vnd.github+json',
-          Authorization: `Bearer ${this.config.token}`,
-          'User-Agent': 'vaultroom',
-          'X-GitHub-Api-Version': '2022-11-28',
-          ...init.headers,
-        },
-      });
-    } catch {
-      throw new RemoteError('GitHub에 연결하지 못했습니다');
-    }
+export async function githubRequest(config: GitHubConfig, path: string, init: RequestInit = {}): Promise<Response> {
+  const send = () =>
+    fetch(config.api + path, {
+      ...init,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20_000),
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${config.token}`,
+        'User-Agent': 'vaultroom',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...init.headers,
+      },
+    });
+  try {
+    // 쉬는 동안 끊긴 연결을 다시 쓰다 실패할 수 있어 읽기는 한 번 더 해 본다. 쓰기는 이미 반영됐을 수 있어 그대로 알린다.
+    return await (init.method ? send() : send().catch(send));
+  } catch (error) {
+    console.error('GitHub request failed', init.method ?? 'GET', path, error);
+    const timedOut = error instanceof Error && error.name === 'TimeoutError';
+    throw new RemoteError(timedOut ? 'GitHub가 20초 안에 응답하지 않았습니다' : `GitHub에 연결하지 못했습니다 (${error instanceof Error ? error.message : error})`);
   }
 }
 
-function decode(base64: string): string {
+/** UTF-8이 아니면 null. */
+export function decodeBase64(base64: string): string | null {
   const bytes = Uint8Array.from(atob(base64.replace(/\s/g, '')), (c) => c.charCodeAt(0));
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    throw new RemoteError('UTF-8이 아닌 문서는 열 수 없습니다');
+    return null;
   }
 }
 

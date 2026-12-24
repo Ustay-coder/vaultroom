@@ -1,0 +1,54 @@
+import { expect, test } from 'vitest';
+import { FileIndex, rewriteLinks } from '../src/shared/links.ts';
+import { newDocPath } from '../src/shared/path.ts';
+
+/** 이름을 바꾼 뒤 source 문서의 내용. */
+function rename(files: string[], from: string, to: string, source: string, text: string) {
+  const after = files.map((f) => (f === from ? to : f));
+  return rewriteLinks(text, source, { from, to }, new FileIndex(files), new FileIndex(after));
+}
+
+test('여러 꼴의 위키 링크를 고치고 별명, 제목, 나머지 원문은 그대로 둔다', () => {
+  const files = ['홈.md', '인사/채용.md', '인사/채용 절차.md'];
+  const text = '[[채용]] [[채용|뽑기]] [[채용#일정|일정]] [[채용^b1]] ![[채용]] [[인사/채용]] [[채용.md]] [[채용 절차]]\r\n| [[채용\\|표]] |\r\n채용 [채용] [[없는 문서]]';
+  expect(rename(files, '인사/채용.md', '인사/채용 계획.md', '홈.md', text)).toBe(
+    '[[채용 계획]] [[채용 계획|뽑기]] [[채용 계획#일정|일정]] [[채용 계획^b1]] ![[채용 계획]] [[인사/채용 계획]] [[채용 계획.md]] [[채용 절차]]\r\n| [[채용 계획\\|표]] |\r\n채용 [채용] [[없는 문서]]',
+  );
+});
+
+test('코드 안의 글자는 바꾸지 않는다', () => {
+  const text = '`[[가]]` [[가]]\n```\n[[가]] [x](가.md)\n```\n[[가]]\n~~~\n[[가]]';
+  expect(rename(['가.md', '나.md'], '가.md', '다라마바.md', '나.md', text)).toBe(
+    '`[[가]]` [[다라마바]]\n```\n[[가]] [x](가.md)\n```\n[[다라마바]]\n~~~\n[[가]]',
+  );
+});
+
+test('폴더만 옮기면 이름으로 건 링크는 그대로이고 경로로 건 링크만 바뀐다', () => {
+  expect(rename(['가.md', '나.md'], '가.md', '보관/가.md', '나.md', '[[가]] [글](가.md) [글](./가.md#절)')).toBe(
+    '[[가]] [글](보관/가.md) [글](./보관/가.md#절)',
+  );
+});
+
+test('옮긴 문서 안의 상대 경로와 자기 자신을 가리키는 링크도 맞춘다', () => {
+  const files = ['팀/회의.md', '팀/img/a b.png', '홈.md'];
+  const text = '![](img/a%20b.png) ![](<img/a b.png>) [홈](../홈.md) [[회의#위]] [웹](https://a.b/회의.md)';
+  expect(rename(files, '팀/회의.md', '회의록.md', '팀/회의.md', text)).toBe(
+    '![](팀/img/a%20b.png) ![](<팀/img/a b.png>) [홈](홈.md) [[회의록#위]] [웹](https://a.b/회의.md)',
+  );
+});
+
+test('이름이 겹치게 되면 다른 문서를 가리키던 링크도 그대로 그 문서를 가리킨다', () => {
+  const files = ['가/메모.md', '나/초안.md', '나/글.md'];
+  expect(rename(files, '나/초안.md', '나/메모.md', '나/글.md', '[[메모]] [[초안]]')).toBe('[[가/메모]] [[메모]]');
+});
+
+test('한글 조합 방식이 다른 링크도 같은 문서로 본다', () => {
+  expect(rename(['회의.md', '홈.md'], '회의.md', '모임.md', '홈.md', `[[${'회의'.normalize('NFD')}]]`)).toBe('[[모임]]');
+});
+
+test('새 문서 이름은 한글과 띄어쓰기를 그대로 쓰고 링크를 깨뜨리는 이름은 막는다', () => {
+  expect(newDocPath(' 인사 / 2026/', ' 채용 계획.md ')).toEqual({ path: '인사/2026/채용 계획.md' });
+  expect(newDocPath('', '회의'.normalize('NFD'))).toEqual({ path: '회의.md' });
+  for (const name of ['', '.숨김', 'a#b', 'a|b', 'a/../b', 'a[b', 'a:b', '끝.']) expect(newDocPath('', name)).toHaveProperty('error');
+  expect(newDocPath('../밖', '글')).toHaveProperty('error');
+});

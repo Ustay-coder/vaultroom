@@ -1,0 +1,128 @@
+import { folderOf, pathKey } from './path.ts';
+
+/** 볼트의 파일 목록에서 링크가 가리키는 파일을 찾는다. */
+export class FileIndex {
+  #byPath = new Map<string, string>();
+  #byName = new Map<string, string[]>();
+
+  constructor(paths: Iterable<string>) {
+    for (const path of paths) {
+      const key = pathKey(path);
+      this.#byPath.set(key, path);
+      const name = key.slice(key.lastIndexOf('/') + 1);
+      this.#byName.set(name, [...(this.#byName.get(name) ?? []), path]);
+    }
+  }
+
+  exact(path: string): string | null {
+    return this.#byPath.get(pathKey(path)) ?? this.#byPath.get(pathKey(`${path}.md`)) ?? null;
+  }
+
+  /** 옵시디언처럼 전체 경로를 먼저 보고, 없으면 끝부분이 같은 파일 가운데 가까운 것을 고른다. */
+  find(target: string, source: string): string | null {
+    if (/^\.\.?\//.test(target)) return this.relative(target, source);
+    const path = target.replace(/^\//, '');
+    const exact = this.exact(path);
+    if (exact) return exact;
+    for (const key of [pathKey(path), pathKey(`${path}.md`)]) {
+      const found = (this.#byName.get(key.slice(key.lastIndexOf('/') + 1)) ?? []).filter((p) => pathKey(p).endsWith(`/${key}`));
+      if (found.length) {
+        const near = (p: string) => (folderOf(p) === folderOf(source) ? 0 : 1);
+        return found.sort((a, b) => near(a) - near(b) || a.length - b.length || (a < b ? -1 : 1))[0]!;
+      }
+    }
+    return null;
+  }
+
+  relative(target: string, source: string): string | null {
+    const parts = folderOf(source).split('/').slice(0, -1);
+    for (const part of target.split('/')) {
+      if (part === '..') {
+        if (!parts.length) return null;
+        parts.pop();
+      } else if (part !== '.') parts.push(part);
+    }
+    return this.exact(parts.join('/'));
+  }
+}
+
+const WIKILINK = /(\[\[)([^\[\]\n|#^]+?)(?=\\?\||[#^]|\]\])(?=[^\[\]\n]*\]\])/g;
+const MARKDOWN_LINK = /(\]\()(<[^<>\n]+>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*)(?=\s*(?:"[^"\n]*"|'[^'\n]*')?\s*\))/g;
+
+/**
+ * 문서 이름이 바뀐 뒤에도 모든 링크가 전과 같은 파일을 가리키게 고친다.
+ * 가리키는 곳이 달라진 링크만 바꾸고 나머지 글자는 건드리지 않는다.
+ */
+export function rewriteLinks(
+  text: string,
+  source: string,
+  rename: { from: string; to: string },
+  before: FileIndex,
+  after: FileIndex,
+): string {
+  const moved = (path: string) => (path === rename.from ? rename.to : path);
+  const newSource = moved(source);
+  const code = codeRanges(text);
+  const inCode = (at: number) => code.some(([from, to]) => from <= at && at < to);
+
+  return text
+    .replace(WIKILINK, (whole, open: string, target: string, at: number) => {
+      if (inCode(at)) return whole;
+      const name = target.trim();
+      const old = before.find(name, source);
+      if (!old || after.find(name, newSource) === moved(old)) return whole;
+      return open + target.replace(name, () => wikiTarget(name, moved(old), newSource, after));
+    })
+    // 위에서 위키 링크의 길이가 달라졌을 수 있어 코드 범위를 다시 구한다.
+    .replace(MARKDOWN_LINK, (whole, open: string, raw: string, at: number, all: string) => {
+      const bracket = raw.startsWith('<');
+      const [, path, suffix] = /^([^#?]*)(.*)$/.exec(bracket ? raw.slice(1, -1) : raw)!;
+      if (!path || /^[a-z][a-z\d+.-]*:/i.test(path) || path.startsWith('//')) return whole;
+      const name = decode(path);
+      const relative = name.startsWith('/') ? null : before.relative(name, source);
+      const old = relative ?? before.find(name, source);
+      // 상대 경로로 쓴 링크는 GitHub와 에이전트도 따라가므로 상대 경로로 계속 맞아야 한다.
+      const now = relative ? after.relative(name, newSource) : after.find(name, newSource);
+      if (!old || now === moved(old)) return whole;
+      if (codeRanges(all).some(([from, to]) => from <= at && at < to)) return whole;
+      const next = keepExtension(name, relative ? relativePath(newSource, moved(old), name.startsWith('./')) : (name.startsWith('/') ? '/' : '') + moved(old));
+      return open + (bracket ? `<${next}${suffix}>` : encode(next) + suffix);
+    });
+}
+
+function wikiTarget(name: string, path: string, source: string, after: FileIndex): string {
+  if (/^\.\.?\//.test(name)) return keepExtension(name, relativePath(source, path, true));
+  const short = keepExtension(name, path.slice(path.lastIndexOf('/') + 1));
+  if (!name.includes('/') && after.find(short, source) === path) return short;
+  return keepExtension(name, path);
+}
+
+const keepExtension = (written: string, path: string) => (/\.md$/i.test(written) ? path : path.replace(/\.md$/, ''));
+
+function relativePath(source: string, path: string, dotted: boolean): string {
+  const from = folderOf(source).split('/').slice(0, -1);
+  const to = path.split('/');
+  let same = 0;
+  while (same < from.length && same < to.length - 1 && from[same] === to[same]) same++;
+  const up = '../'.repeat(from.length - same);
+  return (up || (dotted ? './' : '')) + to.slice(same).join('/');
+}
+
+function decode(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+const encode = (path: string) => path.replace(/[%\s()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+
+/** 코드 안의 [[글자]]는 링크가 아니다. */
+function codeRanges(text: string): [number, number][] {
+  const ranges: [number, number][] = [];
+  for (const match of text.matchAll(/^ {0,3}(`{3,}|~{3,})[^\n]*\n(?:[\s\S]*?^ {0,3}\1[`~]*[ \t]*\r?$|[\s\S]*)|(?<!`)(`+)(?!`)[^\n]*?[^`\n]\2(?!`)/gm)) {
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+  return ranges;
+}

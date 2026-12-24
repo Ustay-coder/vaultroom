@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Page, type WebSocketRoute } from 'playwright';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { ACCESS_KEY, startApp } from './app.ts';
 import { startFakeGitHub } from './fake-github.ts';
@@ -28,7 +28,14 @@ let browser: Browser;
 let pages: Page[] = [];
 
 beforeAll(async () => {
-  github = await startFakeGitHub(Object.fromEntries(docs.map((d) => [d, ORIGINAL])));
+  github = await startFakeGitHub({
+    ...Object.fromEntries(docs.map((d) => [d, ORIGINAL])),
+    '.obsidian/숨김.md': '설정',
+    '인사/채용.md': '# 채용\n\n[[온보딩]]\n',
+    '인사/온보딩.md': '# 온보딩\n\n먼저 [[채용]]을 읽는다. ![](../그림/조직도.png)\n',
+    '홈.md': '채용은 [[채용|여기]]와 [문서](인사/채용.md)\n',
+    '그림/조직도.png': 'png',
+  });
   app = await startApp({ GITHUB_API_URL: github.url, GITHUB_REPO: 'o/r', GITHUB_TOKEN: 'test-token' });
   browser = await chromium.launch(existsSync(system) ? { executablePath: system } : {});
 });
@@ -42,11 +49,12 @@ afterEach(async () => {
   pages = [];
 });
 
-async function join(name: string, doc: string) {
+async function join(name: string, doc: string, prepare?: (page: Page) => Promise<void>) {
   const page = await (await browser.newContext()).newPage();
+  await prepare?.(page);
   pages.push(page);
   await page.goto(`${app.url}/?doc=${encodeURIComponent(doc)}`);
-  await page.getByLabel('이름').fill(name);
+  await page.getByLabel('이름', { exact: true }).fill(name);
   await page.getByLabel('접속 키').fill(ACCESS_KEY);
   await page.getByRole('button', { name: '들어가기' }).click();
   return page;
@@ -150,8 +158,100 @@ test('원문 기호를 숨겨 보여 주고 체크 상자를 눌러 고칠 수 �
   if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'] });
 });
 
+const rename = async (page: Page, name: string, folder?: string) => {
+  await page.getByRole('button', { name: '이름 바꾸기' }).click();
+  await page.getByLabel('문서 이름').fill(name);
+  if (folder !== undefined) await page.getByLabel('폴더').fill(folder);
+  await page.getByRole('button', { name: '바꾸기', exact: true }).click();
+};
+
+test('폴더 목록에서 문서를 열고 새 문서를 만든다', async () => {
+  const page = await join('지안', '홈.md');
+  const list = page.getByRole('navigation', { name: '문서 목록' });
+  await list.getByRole('link', { name: '온보딩' }).click();
+  await editor(page).getByText('먼저').waitFor();
+  expect(await list.locator('[aria-current]').textContent()).toBe('온보딩');
+  expect(await list.innerText()).not.toContain('숨김');
+
+  await page.getByRole('button', { name: '새 문서' }).click();
+  expect(await page.getByLabel('폴더').inputValue()).toBe('인사');
+  await page.getByLabel('문서 이름').fill('채용');
+  await page.getByRole('button', { name: '만들기' }).click();
+  await page.getByText('같은 이름의 문서가 이미 있습니다').waitFor();
+  await page.getByLabel('문서 이름').fill('2026 회의록');
+  await page.getByLabel('폴더').fill('회의/정기');
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.dialog.png` });
+  await page.getByRole('button', { name: '만들기' }).click();
+  await list.getByRole('link', { name: '2026 회의록' }).waitFor();
+  await editor(page).click();
+  await page.keyboard.type('첫 회의');
+  await eventually(() => expect(github.read('회의/정기/2026 회의록.md')).toBe('첫 회의'));
+
+  github.push('밖에서 만든 글.md', () => '글');
+  await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+  await list.getByRole('link', { name: '밖에서 만든 글' }).waitFor();
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await list.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '문서 목록' }).click();
+  await list.waitFor();
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.phone.png` });
+});
+
+test('이름을 바꾸는 동안에도 여럿이 쓴 글과 외부 커밋이 남고 링크가 따라온다', async () => {
+  let offline = false;
+  const sockets: WebSocketRoute[] = [];
+  const cuttable = (page: Page) =>
+    page.routeWebSocket(/\/ws\//, (ws) => {
+      if (offline) return void ws.close();
+      ws.connectToServer();
+      sockets.push(ws);
+    });
+  const [a, b, c] = await Promise.all([join('지안', '인사/채용.md'), join('민수', '인사/채용.md', cuttable), join('하늘', '홈.md')]);
+  await Promise.all([a, b, c].map((p) => editor(p).waitFor()));
+  await typeAfter(c, '채용은', ' 확인함');
+  github.onceBeforeRefUpdate(() => github.push('인사/온보딩.md', (t) => `${t}에이전트가 쓴 글\n`));
+
+  const typed = '이름을 바꾸는 동안 계속 쓰는 글입니다 그래도 모두 남아야 합니다';
+  await Promise.all([typeAfter(b, '# 채용'.slice(2), typed), rename(a, '채용 계획', '인사/2026')]);
+
+  const to = '인사/2026/채용 계획.md';
+  await eventually(() => expect(github.read(to)).toBe(`# 채용${typed}\n\n[[온보딩]]\n`));
+  expect(github.read('인사/채용.md')).toBeUndefined();
+  expect(github.read('인사/온보딩.md')).toBe('# 온보딩\n\n먼저 [[채용 계획]]을 읽는다. ![](../그림/조직도.png)\n에이전트가 쓴 글\n');
+  await eventually(() => expect(github.read('홈.md')).toBe('채용은 [[채용 계획|여기]]와 [문서](인사/2026/채용%20계획.md) 확인함\n'));
+  for (const page of [a, b]) {
+    await eventually(() => expect(new URL(page.url()).searchParams.get('doc')).toBe(to));
+    await page.getByText('저장됨').waitFor();
+  }
+  await a.waitForTimeout(1500);
+  expect(github.read('인사/채용.md')).toBeUndefined();
+
+  // 끊긴 사이에 이름이 또 바뀌고, 옛 이름으로 다른 문서가 생겨도 원래 문서로 돌아온다.
+  offline = true;
+  for (const ws of sockets) await ws.close();
+  await b.getByText('연결 중입니다').waitFor();
+  await rename(a, '채용 최종');
+  await eventually(() => expect(github.read('인사/2026/채용 최종.md')).toBeDefined());
+  github.push(to, () => '새로 만든 다른 문서');
+  offline = false;
+  await eventually(() => expect(new URL(b.url()).searchParams.get('doc')).toBe('인사/2026/채용 최종.md'));
+  const fresh = await join('새봄', to);
+  await editor(fresh).getByText('새로 만든 다른 문서').waitFor();
+  await typeAfter(a, '온보딩', ' 끝');
+  await eventually(() => expect(github.read('인사/2026/채용 최종.md')).toContain('끝'));
+  expect(github.read(to)).toBe('새로 만든 다른 문서');
+  if (process.env['SCREENSHOT']) await a.screenshot({ path: `${process.env['SCREENSHOT']}.list.png` });
+
+  // 옛 주소로 들어와도 옮긴 문서가 열린다.
+  const old = await join('나무', '인사/채용.md');
+  await editor(old).getByText('이름을 바꾸는 동안').waitFor();
+  await eventually(() => expect(new URL(old.url()).searchParams.get('doc')).toBe('인사/2026/채용 최종.md'));
+});
+
 test('로그인하지 않은 요청과 다른 사이트의 요청을 막는다', async () => {
   expect((await fetch(`${app.url}/ws/${encodeURIComponent('동시.md')}`, { headers: { upgrade: 'websocket' } }).catch(() => ({ status: 401 }))).status).toBe(401);
+  for (const method of ['GET', 'POST', 'PATCH']) expect((await fetch(`${app.url}/api/docs`, { method })).status).toBe(401);
   expect((await fetch(`${app.url}/api/session`, { headers: { cookie: 'vaultroom_session=x.9999999999.00' } })).status).toBe(401);
   expect((await fetch(`${app.url}/api/login`, { method: 'POST', body: JSON.stringify({ name: 'x', key: 'wrong' }) })).status).toBe(401);
   expect((await fetch(`${app.url}/api/login`, { method: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' })).status).toBe(403);
@@ -175,4 +275,20 @@ test('저장하기 전에 서버가 강제로 꺼져도 쓴 글이 남는다', a
   const again = await join('지안', '재시작.md');
   await editor(again).getByText('꺼지기 전에 쓴 글').waitFor();
   await eventually(() => expect(github.read('재시작.md')).toBe(ORIGINAL.replace('항목 하나', '항목 하나 꺼지기 전에 쓴 글')));
+});
+
+test('이름 바꾸기 커밋이 올라간 순간 서버가 꺼져도 다시 켜면 마저 옮긴다', async () => {
+  const page = await join('지안', '홈.md');
+  await editor(page).waitFor();
+  let stopped: Promise<void> | undefined;
+  github.onceBeforeRefUpdate(() => (stopped = app.stop()));
+  await rename(page, '첫 화면');
+  await eventually(() => expect(github.read('첫 화면.md')).toBeDefined());
+  await stopped;
+  app = await startApp({ GITHUB_API_URL: github.url, GITHUB_REPO: 'o/r', GITHUB_TOKEN: 'test-token' }, app.data);
+  const again = await join('민수', '홈.md');
+  await typeAfter(again, '채용은', ' 이어서');
+  await eventually(() => expect(github.read('첫 화면.md')).toContain('이어서'));
+  expect(new URL(again.url()).searchParams.get('doc')).toBe('첫 화면.md');
+  expect(github.read('홈.md')).toBeUndefined();
 });

@@ -21,6 +21,11 @@ export interface Conflict {
 }
 
 export interface RoomStatus {
+  /** 편집 서버의 id와 문서의 지금 경로. 이름이 바뀌면 경로만 달라진다. */
+  room: string;
+  path: string;
+  /** 저장소에 아직 파일이 없다. 글을 쓰면 만들어진다. */
+  isNew: boolean;
   save: SaveState;
   conflict: Conflict | null;
 }
