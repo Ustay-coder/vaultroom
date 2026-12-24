@@ -18,7 +18,7 @@
 
 ## 실행하기
 
-Node.js 22 이상과 문서용 GitHub 저장소가 필요합니다. 문서 저장소는 이 코드 저장소와 따로 만들고, 조직 문서라면 비공개로 두세요.
+Node.js 22.6 이상과 문서용 GitHub 저장소가 필요합니다. 문서 저장소는 이 코드 저장소와 따로 만들고, 조직 문서라면 비공개로 두세요.
 
 1. 문서 저장소 하나에만 접근하는 [세분화된 액세스 토큰](https://github.com/settings/personal-access-tokens/new)을 만듭니다. 권한은 Contents 읽기와 쓰기만 켭니다.
 2. `.dev.vars.example`을 `.dev.vars`로 복사하고 값을 채웁니다.
@@ -28,6 +28,17 @@ Node.js 22 이상과 문서용 GitHub 저장소가 필요합니다. 문서 저�
 npm install
 npm run dev
 ```
+
+## 옵시디언 볼트 옮기기
+
+볼트를 이미 GitHub 저장소로 동기화하고 있다면 변환할 것이 없습니다. 연결하기 전에 볼트가 있는 컴퓨터마다 점검을 실행하세요.
+
+```bash
+git -C ~/Documents/볼트 fetch
+npm run check-vault -- ~/Documents/볼트
+```
+
+push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문서, 깨진 링크를 알려 줍니다. 점검은 파일을 읽기만 합니다. 정리가 끝나면 `.dev.vars`의 `GITHUB_REPO`와 `GITHUB_BRANCH`를 그 저장소로 바꿉니다.
 
 ## 동작 방식
 

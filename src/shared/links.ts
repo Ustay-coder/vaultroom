@@ -161,3 +161,18 @@ export function findHash(lines: string[], hash: string): number {
   const key = (text: string) => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   return lines.findIndex((line) => /^#{1,6}\s/.test(line) && key(line) === key(last));
 }
+
+/** 가리키는 파일이 없는 링크. 웹 주소는 보지 않는다. */
+export function brokenLinks(text: string, source: string, files: FileIndex): string[] {
+  const code = codeRanges(text);
+  const found: string[] = [];
+  for (const [pattern, wiki] of [[WIKILINK, true], [MARKDOWN_LINK, false]] as const) {
+    for (const match of text.matchAll(pattern)) {
+      if (code.some(([from, to]) => from <= match.index && match.index < to)) continue;
+      const target = match[2]!.replace(/^<|>$/g, '');
+      if (!wiki && /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(target)) continue;
+      if (linkTarget({ wiki, target }, source, files)?.kind !== 'file') found.push(target);
+    }
+  }
+  return found;
+}
