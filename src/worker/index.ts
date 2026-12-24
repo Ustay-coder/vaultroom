@@ -2,6 +2,7 @@ import { folderPrefix, isDocPath, isFilePath, isInside, MAX_IMAGE_BYTES } from '
 import { configOf, githubRequest } from './github.ts';
 import { cleanName, finishLogin, startLogin } from './google.ts';
 import { keyMatches, readCookie, SESSION_COOKIE, SESSION_S, signedCookie } from './session.ts';
+import { serveMcp } from './mcp.ts';
 import type { DocRoom } from './room.ts';
 import { roomName, vaultName, type Vault } from './vault.ts';
 
@@ -46,6 +47,8 @@ export default {
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return new Response('forbidden', { status: 403 });
 
+    if (url.pathname === '/mcp') return serveMcp(request, env);
+
     if (setup.login === 'google') {
       if (url.pathname === '/api/auth/google') return startLogin(env, url);
       if (url.pathname === '/api/auth/callback') return finishLogin(request, env, url);
@@ -61,6 +64,7 @@ export default {
     if (url.pathname === '/api/search' && request.method === 'GET') {
       return Response.json(await env.VAULT.getByName(vaultName(env)).search(url.searchParams.get('q') ?? ''));
     }
+    if (url.pathname === '/api/tokens') return tokens(request, env, name);
     if (url.pathname === '/api/images' && request.method === 'POST') return addImage(request, env, url, name);
     if (url.pathname.startsWith('/api/files/') && request.method === 'GET') return file(env, url);
     if (url.pathname.startsWith('/ws/')) return connect(request, env, url, name);
@@ -106,6 +110,22 @@ async function docs(request: Request, env: Env, name: string) {
   else if (request.method === 'PATCH' && typeof body?.path === 'string' && typeof body.to === 'string') result = await vault.rename(body.path, body.to, name);
   else return new Response('bad request', { status: 400 });
   return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
+}
+
+/** 에이전트 토큰 목록(GET), 만들기(POST), 없애기(DELETE). 떠난 사람의 토큰도 없앨 수 있게 모두에게 전부 보여 준다. */
+async function tokens(request: Request, env: Env, owner: string) {
+  const vault = env.VAULT.getByName(vaultName(env));
+  if (request.method === 'GET') return Response.json(await vault.tokens());
+  const body = await request.json<{ name?: unknown; id?: unknown }>().catch(() => null);
+  if (request.method === 'POST' && typeof body?.name === 'string') {
+    const name = cleanName(body.name);
+    return name ? Response.json({ token: await vault.addToken(name, owner) }, { headers: { 'Cache-Control': 'no-store' } }) : new Response('이름을 입력하세요', { status: 400 });
+  }
+  if (request.method === 'DELETE' && typeof body?.id === 'string') {
+    await vault.removeToken(body.id);
+    return new Response(null, { status: 204 });
+  }
+  return new Response('bad request', { status: 400 });
 }
 
 async function addImage(request: Request, env: Env, url: URL, name: string) {

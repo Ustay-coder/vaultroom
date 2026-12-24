@@ -3,6 +3,7 @@ import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
+import { hunksBetween } from '../shared/merge.ts';
 import {
   MESSAGE_AWARENESS,
   MESSAGE_COMMAND,
@@ -13,7 +14,7 @@ import {
   type RoomStatus,
   type SaveState,
 } from '../shared/protocol.ts';
-import { configOf, GitHubDoc, RemoteError, type RemoteDoc } from './github.ts';
+import { configOf, GitHubDoc, MAX_BYTES, RemoteError, type RemoteDoc } from './github.ts';
 import { initialSyncState, restoreRemoved, syncDoc, type SyncState } from './sync.ts';
 import type { Env } from './index.ts';
 
@@ -22,6 +23,14 @@ interface Cursor {
   /** 클라이언트가 보낸 JSON 문자열 그대로. */
   state: string;
 }
+
+/** 에이전트의 수정. 접속한 사람의 입력처럼 편집한 사람을 남기고 저장한다. */
+class AgentEdit {
+  constructor(readonly name: string) {}
+}
+
+export type AgentRead = { ok: true; text: string } | { ok: false; message: string };
+export type AgentWrite = { ok: true; saved: boolean; message: string } | { ok: false; message: string };
 
 interface Connection {
   name: string;
@@ -76,21 +85,11 @@ export class DocRoom extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     const path = decodeURIComponent(request.headers.get('x-vaultroom-path') ?? '');
-    this.#room = decodeURIComponent(request.headers.get('x-vaultroom-room') ?? '');
-    this.#setMeta('room', this.#room);
-    if (this.#loaded && path !== this.#path) await this.moveTo(path);
-    if (!this.#loaded) {
-      // 처음 여는 문서는 원본을 읽은 뒤에 접속을 받는다. 빈 문서가 잠깐이라도 보이면 안 된다.
-      this.#path = path;
-      try {
-        await this.#enqueue(false);
-      } catch {
-        return this.#refuse();
-      }
-      this.#setMeta('path', this.#path);
-      this.#loaded = true;
-    } else {
-      this.ctx.waitUntil(this.#enqueue(false).catch(() => {}));
+    try {
+      const pulled = await this.#open(decodeURIComponent(request.headers.get('x-vaultroom-room') ?? ''), path);
+      this.ctx.waitUntil(pulled.done.catch(() => {}));
+    } catch {
+      return this.#refuse();
     }
 
     const { 0: client, 1: server } = new WebSocketPair();
@@ -103,6 +102,53 @@ export class DocRoom extends DurableObject<Env> {
     if (present.length) server.send(awarenessMessage(present));
     await this.#schedule(Number(this.env.POLL_MS));
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** 처음 여는 문서는 원본을 다 읽은 뒤에 연다. 빈 문서가 잠깐이라도 보이면 안 된다. 이미 연 문서를 새로 읽는 일은 done으로 기다린다. */
+  async #open(room: string, path: string): Promise<{ done: Promise<void> }> {
+    this.#room = room;
+    this.#setMeta('room', room);
+    if (this.#loaded && path !== this.#path) await this.moveTo(path);
+    if (this.#loaded) return { done: this.#enqueue(false) };
+    this.#path = path;
+    await this.#enqueue(false);
+    this.#setMeta('path', this.#path);
+    this.#loaded = true;
+    return { done: Promise.resolve() };
+  }
+
+  /** 웹에서 쓰고 있어 아직 커밋하지 않은 글까지 준다. */
+  async readForAgent(room: string, path: string): Promise<AgentRead> {
+    try {
+      await (await this.#open(room, path)).done;
+    } catch (error) {
+      if (!this.#loaded) return { ok: false, message: describe(error) };
+    }
+    if (this.#sync.removed) return { ok: false, message: '저장소에서 삭제된 문서입니다' };
+    return { ok: true, text: this.#text.toString() };
+  }
+
+  /** before를 after로 바꾸고 바로 커밋한다. before가 비어 있으면 문서 끝에 붙인다. */
+  async editForAgent(room: string, path: string, before: string, after: string, all: boolean, name: string): Promise<AgentWrite> {
+    const read = await this.readForAgent(room, path);
+    if (!read.ok) return read;
+    const { text } = read;
+    const count = before ? text.split(before).length - 1 : 1;
+    if (count === 0) return { ok: false, message: 'old_text가 문서에 없습니다. 문서를 다시 읽고 띄어쓰기와 줄바꿈까지 똑같이 적어 주세요' };
+    if (count > 1 && !all) return { ok: false, message: `old_text가 ${count}곳에 있습니다. 앞뒤 글을 더 넣어 한 곳만 가리키거나 replace_all을 쓰세요` };
+    const next = before ? text.split(before).join(after) : text + after;
+    if (new TextEncoder().encode(next).length > MAX_BYTES) return { ok: false, message: '문서가 1MB를 넘게 되어 고칠 수 없습니다' };
+
+    // 바뀐 자리만 고쳐 같은 문서를 열어 둔 사람의 커서와 입력을 지킨다.
+    this.#doc.transact(() => {
+      for (const hunk of hunksBetween(text, next).toReversed()) {
+        this.#text.delete(hunk.start, hunk.end - hunk.start);
+        this.#text.insert(hunk.start, hunk.insert);
+      }
+    }, new AgentEdit(name));
+    await this.#enqueue(true).catch(() => {});
+    if (this.#save.kind === 'error') return { ok: true, saved: false, message: `문서는 고쳤지만 저장소에 아직 저장하지 못했습니다. 자동으로 다시 저장합니다 (${this.#save.message})` };
+    return { ok: true, saved: true, message: '고치고 저장소에 커밋했습니다' };
   }
 
   /** 이름을 바꾸기 전에 남은 수정을 저장한다. 다 저장됐으면 true. */
@@ -226,9 +272,9 @@ export class DocRoom extends DurableObject<Env> {
       message(MESSAGE_SYNC, (e) => syncProtocol.writeUpdate(e, update)),
       origin instanceof WebSocket ? origin : null,
     );
-    if (!(origin instanceof WebSocket)) return;
+    if (!(origin instanceof WebSocket || origin instanceof AgentEdit)) return;
 
-    const { name } = origin.deserializeAttachment() as Connection;
+    const { name } = origin instanceof AgentEdit ? origin : (origin.deserializeAttachment() as Connection);
     if (name && !this.#sync.editors.includes(name)) {
       this.#sync.editors.push(name);
       this.#persistSync();

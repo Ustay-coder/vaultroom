@@ -35,6 +35,7 @@
         <button id="create" type="button">새 문서</button>
         <p id="list-note" role="status"></p>
         <div id="tree"></div>
+        <button id="agents" type="button">에이전트 연결</button>
         <button id="logout" type="button">로그아웃</button>
       </nav>
       <div id="content">
@@ -66,6 +67,21 @@
           <button id="name-submit"></button>
         </div>
       </form>
+    </dialog>
+    <dialog id="agents-dialog" aria-labelledby="agents-title">
+      <h2 id="agents-title">에이전트 연결</h2>
+      <p>Claude Code나 Codex가 이 문서들을 찾고, 읽고, 고칠 수 있게 합니다. 에이전트마다 토큰을 따로 만드세요.</p>
+      <ul id="agents-list" aria-label="연결된 에이전트"></ul>
+      <form id="agents-form">
+        <label>에이전트 이름 <input id="agent-name" name="name" autocomplete="off" maxlength="40" placeholder="예: 회의록 정리" required /></label>
+        <button>토큰 만들기</button>
+      </form>
+      <p id="agents-error" role="alert"></p>
+      <section id="agent-token" role="status" hidden>
+        <p>토큰은 지금만 볼 수 있습니다. 가진 사람은 모든 문서를 고칠 수 있으니 채팅이나 문서에 올리지 마세요.</p>
+        <pre id="agent-setup" tabindex="0" aria-label="연결 방법"></pre>
+      </section>
+      <div class="actions"><button id="agents-close" type="button">닫기</button></div>
     </dialog>
     <dialog id="search-dialog" aria-label="문서 검색">
       <input id="search-input" type="search" aria-label="검색어" placeholder="문서 이름이나 내용" autocomplete="off" maxlength="200" />

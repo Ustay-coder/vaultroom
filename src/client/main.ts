@@ -12,6 +12,7 @@ import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus } from '
 import { findHash, linkTarget } from '../shared/links.ts';
 import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
+import { setupAgents } from './agents.ts';
 import { imageUpload, setupImageButton } from './images.ts';
 import { setupSearch } from './search.ts';
 
@@ -28,6 +29,7 @@ async function start() {
     if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload();
   };
   setupSearch(folder);
+  setupAgents();
   const docs = await showDocs(folder);
   const asked = new URLSearchParams(location.search).get('doc');
   // 목록을 못 읽었으면 기본 문서가 없다고 단정하지 않는다.
