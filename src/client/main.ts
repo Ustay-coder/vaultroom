@@ -9,7 +9,8 @@ import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 import { isDocPath, titleOf } from '../shared/path.ts';
 import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus } from '../shared/protocol.ts';
-import { livePreview } from './preview.ts';
+import { findHash, linkTarget } from '../shared/links.ts';
+import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -91,7 +92,20 @@ function open(path: string, name: string, docs: Docs) {
 
   // 원본을 받기 전에는 편집기를 만들지 않는다. 빈 문서에 쓴 글이 원본과 섞이는 일을 막는다.
   provider.once('sync', () => {
-    new EditorView({
+    const resolve = (link: Link) => linkTarget(link, path, docs.files());
+    const goTo = (hash: string) => {
+      const line = hash ? findHash(view.state.doc.toString().split('\n'), hash) : -1;
+      if (line >= 0) view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(line + 1).from, { y: 'start', yMargin: 80 }) });
+    };
+    const follow = (link: Link) => {
+      const target = resolve(link);
+      if (!target) return;
+      if (target.kind === 'external') window.open(target.url, '_blank', 'noopener,noreferrer');
+      else if (target.path === path) goTo(target.hash);
+      else if (isDocPath(target.path)) location.href = docUrl(target.path) + (target.hash ? `#${encodeURIComponent(target.hash)}` : '');
+      else window.open(fileUrl(target.path), '_blank', 'noopener');
+    };
+    const view = new EditorView({
       parent: $('#editor'),
       doc: text.toString(),
       extensions: [
@@ -101,11 +115,23 @@ function open(path: string, name: string, docs: Docs) {
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': '문서 내용' }),
         yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }),
-        livePreview,
+        livePreview({ resolve, follow, fileUrl }),
         yCollab(text, provider.awareness),
       ],
     });
+    docs.onChange(() => view.dispatch({ effects: refreshPreview.of(null) }));
+    goTo(decodeHash(location.hash.slice(1)));
   });
+}
+
+const fileUrl = (path: string) => `/api/files/${path.split('/').map(encodeURIComponent).join('/')}`;
+
+function decodeHash(hash: string) {
+  try {
+    return decodeURIComponent(hash);
+  } catch {
+    return hash;
+  }
 }
 
 function renderStatus(room: RoomStatus | null, connected: boolean) {

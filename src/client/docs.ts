@@ -1,4 +1,5 @@
-import { folderOf, newDocPath, titleOf } from '../shared/path.ts';
+import { FileIndex } from '../shared/links.ts';
+import { folderOf, isDocPath, newDocPath, titleOf } from '../shared/path.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const REFRESH_MS = 15_000;
@@ -9,6 +10,9 @@ export const docUrl = (path: string) => `/?doc=${encodeURIComponent(path)}`;
 export interface Docs {
   /** 목록을 아직 못 읽었으면 null. */
   has(path: string): boolean | null;
+  /** 링크와 이미지를 찾을 파일 목록. */
+  files(): FileIndex;
+  onChange(run: () => void): void;
   setCurrent(path: string): void;
   refresh(): Promise<void>;
   askRename(path: string): void;
@@ -19,6 +23,9 @@ const byName = new Intl.Collator('ko', { numeric: true }).compare;
 export async function showDocs(): Promise<Docs> {
   let docs: string[] | null = null;
   let current = '';
+  let shown = '';
+  let index = new FileIndex([]);
+  let changed = () => {};
   const closed = new Set<string>(JSON.parse(sessionStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
 
   const render = () => {
@@ -63,11 +70,14 @@ export async function showDocs(): Promise<Docs> {
       $('#list-note').textContent = `목록을 새로 읽지 못했습니다. ${res ? await res.text() : ''}`;
       return;
     }
-    const next = ((await res.json()) as { docs: string[] }).docs;
-    $('#list-note').textContent = next.length ? '' : '아직 문서가 없습니다.';
-    if (JSON.stringify(next) === JSON.stringify(docs)) return;
-    docs = next;
+    const { files } = (await res.json()) as { files: string[] };
+    $('#list-note').textContent = files.some(isDocPath) ? '' : '아직 문서가 없습니다.';
+    if (JSON.stringify(files) === shown) return;
+    shown = JSON.stringify(files);
+    docs = files.filter(isDocPath);
+    index = new FileIndex(files);
     render();
+    changed();
   };
 
   $('#create').onclick = () =>
@@ -86,6 +96,8 @@ export async function showDocs(): Promise<Docs> {
 
   return {
     has: (path) => docs && docs.includes(path),
+    files: () => index,
+    onChange: (run) => (changed = run),
     setCurrent(path) {
       current = path;
       render();

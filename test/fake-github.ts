@@ -94,6 +94,7 @@ export async function startFakeGitHub(files: Record<string, string>) {
       if (current === undefined) return send(404);
       const etag = `"${sha(current)}"`;
       if (req.headers['if-none-match'] === etag) return send(304);
+      if (req.headers.accept?.includes('raw')) return res.writeHead(200).end(current);
       return send(200, { type: 'file', encoding: 'base64', content: Buffer.from(current).toString('base64'), sha: sha(current) }, { etag });
     }
     if (current !== undefined && !input.sha) return send(422);

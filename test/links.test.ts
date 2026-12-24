@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { FileIndex, rewriteLinks } from '../src/shared/links.ts';
+import { FileIndex, findHash, linkTarget, rewriteLinks } from '../src/shared/links.ts';
 import { newDocPath } from '../src/shared/path.ts';
 
 /** 이름을 바꾼 뒤 source 문서의 내용. */
@@ -51,4 +51,26 @@ test('새 문서 이름은 한글과 띄어쓰기를 그대로 쓰고 링크를 
   expect(newDocPath('', '회의'.normalize('NFD'))).toEqual({ path: '회의.md' });
   for (const name of ['', '.숨김', 'a#b', 'a|b', 'a/../b', 'a[b', 'a:b', '끝.']) expect(newDocPath('', name)).toHaveProperty('error');
   expect(newDocPath('../밖', '글')).toHaveProperty('error');
+});
+
+test('링크가 여는 곳을 찾고, 없는 문서는 새로 만들 자리를 알려 준다', () => {
+  const files = new FileIndex(['인사/채용.md', '인사/온보딩.md', '그림/a b.png']);
+  const wiki = (target: string) => linkTarget({ wiki: true, target }, '인사/온보딩.md', files);
+  const web = (target: string) => linkTarget({ wiki: false, target }, '인사/온보딩.md', files);
+  expect(wiki('채용#일정')).toEqual({ kind: 'file', path: '인사/채용.md', hash: '일정' });
+  expect(wiki('#절')).toEqual({ kind: 'file', path: '인사/온보딩.md', hash: '절' });
+  expect(wiki('휴가')).toEqual({ kind: 'new', path: '인사/휴가.md', hash: '' });
+  expect(wiki('총무/비품')).toEqual({ kind: 'new', path: '총무/비품.md', hash: '' });
+  expect(wiki('없는 그림.png')).toBeNull();
+  expect(web('../그림/a%20b.png')).toEqual({ kind: 'file', path: '그림/a b.png', hash: '' });
+  expect(web('https://a.b/c#d')).toEqual({ kind: 'external', url: 'https://a.b/c#d' });
+  for (const bad of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,x', '//a.b', 'file:///etc/passwd', '없는.md']) expect(web(bad)).toBeNull();
+});
+
+test('링크 뒤의 제목과 블록 이름으로 줄을 찾는다', () => {
+  const lines = ['# 채용', '글 ^b1', '## 첫 주: 할 일', '글'];
+  expect(findHash(lines, '첫 주 할 일')).toBe(2);
+  expect(findHash(lines, '채용#첫-주-할-일')).toBe(2);
+  expect(findHash(lines, '^b1')).toBe(1);
+  expect(findHash(lines, '없음')).toBe(-1);
 });
