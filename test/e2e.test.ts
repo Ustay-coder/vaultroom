@@ -35,6 +35,10 @@ beforeAll(async () => {
     '인사/온보딩.md': '# 온보딩\n\n먼저 [[채용]]을 읽는다. ![](../그림/조직도.png)\n',
     '홈.md': '채용은 [[채용|여기]]와 [문서](인사/채용.md)\n',
     '그림/조직도.png': 'png',
+    '그림/도표.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#4f46b8"/></svg>',
+    '그림/위험.html': '<script>alert(1)</script>',
+    '안내/시작.md': `# 시작\n\n![[도표.svg|200]]\n\n![설명](../그림/도표.svg)\n\n[[길잡이#둘째 절|길잡이로]] [같은 글](길잡이.md) [위험](javascript:alert(1))\n\n[[아직 없음]]\n`,
+    '안내/길잡이.md': `# 길잡이\n${'\n글\n'.repeat(80)}\n## 둘째 절\n\n도착\n${'\n글\n'.repeat(40)}`,
   });
   app = await startApp({ GITHUB_API_URL: github.url, GITHUB_REPO: 'o/r', GITHUB_TOKEN: 'test-token' });
   browser = await chromium.launch(existsSync(system) ? { executablePath: system } : {});
@@ -151,7 +155,7 @@ test('원문 기호를 숨겨 보여 주고 체크 상자를 눌러 고칠 수 �
   const shown = await editor(page).innerText();
   expect(shown).toContain('채용 계획과 ');
   expect(shown).not.toContain('[[2026');
-  expect(shown).toContain('조직도.png');
+  await editor(page).locator('img[alt="조직도.png"]').waitFor({ state: 'attached' });
   expect(await page.locator('#people li').allTextContents()).toEqual(['지안']);
   await page.getByRole('checkbox', { name: '할 일 완료' }).click();
   await eventually(() => expect(github.read('보기.md')).toBe(ORIGINAL.replace('- [ ]', '- [x]')));
@@ -198,6 +202,35 @@ test('폴더 목록에서 문서를 열고 새 문서를 만든다', async () =>
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.phone.png` });
 });
 
+test('이미지를 보여 주고 링크를 누르면 그 문서의 그 자리로 간다', async () => {
+  const before = '안내/시작.md';
+  const original = github.read(before);
+  const page = await join('지안', before);
+  const images = editor(page).locator('img.vr-image');
+  await eventually(async () => expect(await images.evaluateAll((all) => all.map((i) => [i.width, i.naturalWidth]))).toEqual([[200, 400], [400, 400]]));
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'].replace('.png', '-images.png') });
+
+  await editor(page).getByText('위험', { exact: true }).click();
+  await editor(page).getByText('길잡이로').click();
+  await editor(page).getByText('도착').waitFor();
+  expect(new URL(page.url()).searchParams.get('doc')).toBe('안내/길잡이.md');
+  await eventually(async () => expect((await editor(page).getByText('둘째 절').boundingBox())!.y).toBeLessThan(300));
+
+  await page.goBack();
+  await editor(page).getByText('아직 없음').click();
+  await page.getByText('아직 없는 문서입니다').waitFor();
+  expect(new URL(page.url()).searchParams.get('doc')).toBe('안내/아직 없음.md');
+  expect(github.read('안내/아직 없음.md')).toBeUndefined();
+  expect(github.read(before)).toBe(original);
+
+  const get = (path: string) => page.request.get(`${app.url}/api/files/${encodeURIComponent(path)}`);
+  const html = await get('그림/위험.html');
+  expect([html.headers()['content-type'], html.headers()['content-disposition']]).toEqual(['application/octet-stream', 'attachment']);
+  expect((await get('그림/도표.svg')).headers()['content-security-policy']).toContain('sandbox');
+  expect((await get('.obsidian/숨김.md')).status()).toBe(400);
+  expect((await fetch(`${app.url}/api/files/${encodeURIComponent('그림/도표.svg')}`)).status).toBe(401);
+});
+
 test('이름을 바꾸는 동안에도 여럿이 쓴 글과 외부 커밋이 남고 링크가 따라온다', async () => {
   let offline = false;
   const sockets: WebSocketRoute[] = [];
@@ -238,7 +271,9 @@ test('이름을 바꾸는 동안에도 여럿이 쓴 글과 외부 커밋이 남
   await eventually(() => expect(new URL(b.url()).searchParams.get('doc')).toBe('인사/2026/채용 최종.md'));
   const fresh = await join('새봄', to);
   await editor(fresh).getByText('새로 만든 다른 문서').waitFor();
-  await typeAfter(a, '온보딩', ' 끝');
+  await editor(a).click({ position: { x: 700, y: 10 } });
+  await a.keyboard.press('End');
+  await a.keyboard.type(' 끝');
   await eventually(() => expect(github.read('인사/2026/채용 최종.md')).toContain('끝'));
   expect(github.read(to)).toBe('새로 만든 다른 문서');
   if (process.env['SCREENSHOT']) await a.screenshot({ path: `${process.env['SCREENSHOT']}.list.png` });

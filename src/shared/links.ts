@@ -1,4 +1,4 @@
-import { folderOf, pathKey } from './path.ts';
+import { folderOf, isImage, newDocPath, pathKey } from './path.ts';
 
 /** 볼트의 파일 목록에서 링크가 가리키는 파일을 찾는다. */
 export class FileIndex {
@@ -125,4 +125,39 @@ function codeRanges(text: string): [number, number][] {
     ranges.push([match.index, match.index + match[0].length]);
   }
   return ranges;
+}
+
+export type LinkTarget =
+  | { kind: 'external'; url: string }
+  | { kind: 'file'; path: string; hash: string }
+  /** 아직 없는 문서. 열어서 글을 쓰면 만들어진다. */
+  | { kind: 'new'; path: string; hash: string };
+
+/** 문서 안의 링크가 여는 곳. 열 수 없는 링크는 null이다. */
+export function linkTarget(link: { wiki: boolean; target: string }, source: string, files: FileIndex): LinkTarget | null {
+  const target = link.target.trim();
+  if (!link.wiki && /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) {
+    return /^(?:https?|mailto):/i.test(target) ? { kind: 'external', url: target } : null;
+  }
+  const at = target.indexOf('#');
+  const clean = (part: string) => (link.wiki ? part : decode(part)).trim();
+  const name = clean(at < 0 ? target : target.slice(0, at));
+  const hash = at < 0 ? '' : clean(target.slice(at + 1));
+  if (!name) return hash ? { kind: 'file', path: source, hash } : null;
+
+  const relative = link.wiki || name.startsWith('/') ? null : files.relative(name, source);
+  const path = relative ?? files.find(name, source);
+  if (path) return { kind: 'file', path, hash };
+  if (!link.wiki || isImage(name)) return null;
+  const made = newDocPath(name.includes('/') ? folderOf(name) : folderOf(source), name.slice(name.lastIndexOf('/') + 1));
+  return 'path' in made ? { kind: 'new', path: made.path, hash } : null;
+}
+
+/** 링크의 # 뒤가 가리키는 줄 번호(0부터). 제목이나 ^블록 이름을 찾는다. */
+export function findHash(lines: string[], hash: string): number {
+  const last = hash.slice(hash.lastIndexOf('#') + 1).trim();
+  if (last.startsWith('^')) return lines.findIndex((line) => line.trimEnd().endsWith(last));
+  // GitHub는 띄어쓰기를 -로 바꾸고 문장 부호를 뺀 이름을 쓴다.
+  const key = (text: string) => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return lines.findIndex((line) => /^#{1,6}\s/.test(line) && key(line) === key(last));
 }

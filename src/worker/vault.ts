@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { isDocPath, isNewDocPath, pathKey } from '../shared/path.ts';
+import { isDocPath, isFilePath, isNewDocPath, pathKey } from '../shared/path.ts';
 import { configOf, GitHubDoc, RemoteError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
@@ -30,10 +30,11 @@ export class Vault extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (path TEXT PRIMARY KEY, room TEXT NOT NULL, alias INTEGER NOT NULL)');
   }
 
-  list(): Promise<Result<{ docs: string[] }>> {
+  /** 문서뿐 아니라 첨부 파일도 준다. 화면에서 링크와 이미지를 찾는 데 쓴다. */
+  list(): Promise<Result<{ files: string[] }>> {
     return this.#enqueue(async () => {
       const tree = await this.#tree();
-      return { docs: tree.entries.map((e) => e.path).filter(isDocPath) };
+      return { files: tree.entries.map((e) => e.path).filter(isFilePath) };
     });
   }
 

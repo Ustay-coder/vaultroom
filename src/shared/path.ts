@@ -1,8 +1,13 @@
 /** 볼트 안의 마크다운 문서만 연다. 숨김 폴더(.obsidian, .git, .github)와 상위 폴더 접근을 막는다. */
 export function isDocPath(path: string): boolean {
-  if (!path.endsWith('.md') || path.length > 500 || /[\\\u0000-\u001f\u007f]/.test(path)) return false;
-  return path.split('/').every((part) => part !== '' && !part.startsWith('.'));
+  return path.endsWith('.md') && isFilePath(path);
 }
+
+/** 숨김 폴더를 뺀 볼트의 모든 파일. */
+export const isFilePath = (path: string) =>
+  path.length <= 500 && !/[\\\u0000-\u001f\u007f]/.test(path) && path.split('/').every((part) => part !== '' && !part.startsWith('.'));
+
+export const isImage = (path: string) => /\.(?:png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(path);
 
 /** 맥과 윈도우는 대소문자와 한글 조합 방식만 다른 이름을 같은 파일로 본다. */
 export const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
