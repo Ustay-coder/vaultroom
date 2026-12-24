@@ -18,23 +18,47 @@
     </form>
     <div id="app" hidden>
       <header>
+        <button id="menu" type="button" aria-expanded="false" aria-controls="sidebar">문서 목록</button>
         <strong id="title"></strong>
+        <button id="rename" type="button">이름 바꾸기</button>
         <ul id="people" aria-label="접속 중인 사람"></ul>
         <span id="status" role="status"></span>
         <button id="save" type="button">지금 저장</button>
       </header>
-      <section id="removed" class="notice" role="alert" hidden>
-        <p>저장소에서 이 문서가 삭제됐습니다. 지금 보이는 내용은 저장되지 않습니다.</p>
-        <button type="button">이 내용으로 다시 만들기</button>
-      </section>
-      <section id="conflict" class="notice" role="alert" hidden>
-        <p>웹과 저장소에서 같은 부분을 고쳐 두 내용을 모두 남겼습니다. 겹친 부분을 확인해 주세요.</p>
-        <details><summary>합치기 전 웹 내용</summary><pre id="conflict-web"></pre></details>
-        <details><summary>합치기 전 저장소 내용</summary><pre id="conflict-remote"></pre></details>
-        <button type="button">확인했습니다</button>
-      </section>
-      <main id="editor"></main>
+      <nav id="sidebar" aria-label="문서 목록">
+        <button id="create" type="button">새 문서</button>
+        <p id="list-note" role="status"></p>
+        <div id="tree"></div>
+      </nav>
+      <div id="content">
+        <section id="removed" class="notice" role="alert" hidden>
+          <p>저장소에서 이 문서가 삭제됐습니다. 지금 보이는 내용은 저장되지 않습니다.</p>
+          <button type="button">이 내용으로 다시 만들기</button>
+        </section>
+        <section id="conflict" class="notice" role="alert" hidden>
+          <p>웹과 저장소에서 같은 부분을 고쳐 두 내용을 모두 남겼습니다. 겹친 부분을 확인해 주세요.</p>
+          <details><summary>합치기 전 웹 내용</summary><pre id="conflict-web"></pre></details>
+          <details><summary>합치기 전 저장소 내용</summary><pre id="conflict-remote"></pre></details>
+          <button type="button">확인했습니다</button>
+        </section>
+        <p id="empty" hidden>왼쪽 목록에서 문서를 고르거나 새 문서를 만드세요.</p>
+        <main id="editor"></main>
+      </div>
     </div>
+    <dialog id="name-dialog" aria-labelledby="name-title">
+      <form method="dialog">
+        <h2 id="name-title"></h2>
+        <label>문서 이름 <input name="name" autocomplete="off" maxlength="120" /></label>
+        <label>폴더 <input name="folder" autocomplete="off" list="folders" placeholder="비워 두면 맨 위에 둡니다" /></label>
+        <datalist id="folders"></datalist>
+        <p id="name-help"></p>
+        <p id="name-error" role="alert"></p>
+        <div class="actions">
+          <button type="button" value="cancel">취소</button>
+          <button id="name-submit"></button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

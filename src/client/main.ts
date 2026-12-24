@@ -7,9 +7,10 @@ import * as encoding from 'lib0/encoding';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
-import { isDocPath } from '../shared/path.ts';
+import { isDocPath, titleOf } from '../shared/path.ts';
 import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus } from '../shared/protocol.ts';
 import { livePreview } from './preview.ts';
+import { docUrl, showDocs, type Docs } from './docs.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const COLORS = ['#c2410c', '#0f766e', '#7c3aed', '#be185d', '#1d4ed8', '#4d7c0f'];
@@ -19,7 +20,16 @@ async function start() {
   if (res.status === 401) return showLogin();
   if (!res.ok) return void (document.body.textContent = await res.text());
   const { name, defaultDoc } = (await res.json()) as { name: string; defaultDoc: string };
-  open(new URLSearchParams(location.search).get('doc') ?? defaultDoc, name);
+  $('#app').hidden = false;
+  const docs = await showDocs();
+  const asked = new URLSearchParams(location.search).get('doc');
+  // 목록을 못 읽었으면 기본 문서가 없다고 단정하지 않는다.
+  if (asked === null && docs.has(defaultDoc) === false) {
+    $('#empty').hidden = false;
+    for (const id of ['#rename', '#save']) $(id).hidden = true;
+    return;
+  }
+  open(asked ?? defaultDoc, name, docs);
 }
 
 function showLogin() {
@@ -33,11 +43,14 @@ function showLogin() {
   });
 }
 
-function open(path: string, name: string) {
+function open(path: string, name: string, docs: Docs) {
   if (!isDocPath(path)) return void (document.body.textContent = '열 수 없는 문서 경로입니다.');
-  document.title = path;
-  $('#title').textContent = path.replace(/\.md$/, '');
-  $('#app').hidden = false;
+  const showPath = () => {
+    document.title = titleOf(path);
+    $('#title').textContent = path.replace(/\.md$/, '');
+    docs.setCurrent(path);
+  };
+  showPath();
 
   const doc = new Y.Doc();
   const text = doc.getText('md');
@@ -49,6 +62,15 @@ function open(path: string, name: string) {
   const render = () => renderStatus(room, provider.wsconnected);
   provider.messageHandlers[MESSAGE_STATUS] = (_, decoder) => {
     room = JSON.parse(decoding.readVarString(decoder)) as RoomStatus;
+    // 다시 접속할 때 이름이 바뀐 뒤라도 같은 문서로 가게 한다.
+    provider.params = { room: room.room };
+    if (room.path !== path) {
+      path = room.path;
+      provider.roomname = encodeURIComponent(path);
+      history.replaceState(null, '', docUrl(path));
+      showPath();
+      void docs.refresh();
+    }
     render();
   };
   provider.on('status', render);
@@ -60,6 +82,7 @@ function open(path: string, name: string) {
     encoding.writeVarString(encoder, command);
     provider.ws?.send(encoding.toUint8Array(encoder));
   };
+  $('#rename').onclick = () => docs.askRename(path);
   $('#save').onclick = () => send('save');
   $('#removed button').onclick = () => send('restore');
   $('#conflict > button').onclick = () => send('dismiss-conflict');
@@ -91,7 +114,9 @@ function renderStatus(room: RoomStatus | null, connected: boolean) {
     ? '연결 중입니다. 쓴 내용은 연결되면 전송됩니다.'
     : !save
       ? '불러오는 중'
-      : { saved: '저장됨', dirty: '저장 대기 중', saving: '저장하는 중', removed: '저장 안 됨', error: `저장소 오류: ${save.kind === 'error' ? save.message : ''}` }[save.kind];
+      : room.isNew && save.kind === 'saved'
+        ? '아직 없는 문서입니다. 글을 쓰면 만들어집니다.'
+        : { saved: '저장됨', dirty: '저장 대기 중', saving: '저장하는 중', removed: '저장 안 됨', error: `저장소 오류: ${save.kind === 'error' ? save.message : ''}` }[save.kind];
   $('#removed').hidden = save?.kind !== 'removed';
   $('#conflict').hidden = !room?.conflict;
   $('#conflict-web').textContent = room?.conflict?.web ?? '';

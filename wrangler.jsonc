@@ -9,8 +9,16 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/ws/*"]
   },
-  "durable_objects": { "bindings": [{ "name": "DOC_ROOM", "class_name": "DocRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DocRoom"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "DOC_ROOM", "class_name": "DocRoom" },
+      { "name": "VAULT", "class_name": "Vault" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DocRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["Vault"] }
+  ],
   "vars": {
     "GITHUB_API_URL": "https://api.github.com",
     "GITHUB_REPO": "",

@@ -2,24 +2,93 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-/** 이 앱이 쓰는 GitHub API만 흉내 낸 서버. 파일 하나하나의 sha 검사와 ETag 응답은 실제와 같게 한다. */
+type Files = Map<string, string>;
+interface TreeChange {
+  path: string;
+  sha?: string | null;
+  content?: string;
+}
+
+/** 이 앱이 쓰는 GitHub API만 흉내 낸 서버. 파일 sha 검사, ETag, 앞선 커밋이 있으면 거절하는 규칙은 실제와 같게 한다. */
 export async function startFakeGitHub(files: Record<string, string>) {
-  const store = new Map(Object.entries(files));
+  let store: Files = new Map(Object.entries(files));
+  let head = 'c0';
+  let count = 0;
+  const history = new Map<string, Files>([[head, new Map(store)]]);
+  const blobs = new Map<string, string>();
+  const trees = new Map<string, Files>();
+  const pending = new Map<string, { tree: string; parent: string; message: string }>();
   const commits: { path: string; message: string }[] = [];
   let down = false;
-  const sha = (text: string) => createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
+  let beforeRefUpdate: (() => void) | null = null;
+  const sha = (text: string) => {
+    const id = createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
+    blobs.set(id, text);
+    return id;
+  };
+  const advance = (path: string, message: string) => {
+    head = `c${++count}`;
+    history.set(head, new Map(store));
+    commits.push({ path, message });
+  };
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://x');
     const send = (status: number, body?: unknown, headers = {}) => res.writeHead(status, headers).end(body && JSON.stringify(body));
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
     if (down) return send(503);
     if (req.headers.authorization !== 'Bearer test-token') return send(401);
-    if (url.pathname === '/repos/o/r/branches/main') return send(200, {});
-    if (url.pathname === '/repos/o/r/commits') {
+    const input = raw ? JSON.parse(raw) : null;
+
+    if (url.pathname === '/graphql') {
+      const found = [...(input.query as string).matchAll(/(d\d+): object\(oid: "(\w+)"\)/g)];
+      return send(200, { data: { repository: Object.fromEntries(found.map(([, key, id]) => [key, { text: blobs.get(id!), isTruncated: false }])) } });
+    }
+    const route = url.pathname.replace('/repos/o/r', '');
+    if (route === '/branches/main') return send(200, {});
+    if (route === '/commits') {
       const path = url.searchParams.get('path');
       return send(200, commits.filter((c) => c.path === path).toReversed().map((c) => ({ commit: { message: c.message } })));
     }
-    const path = decodeURIComponent(url.pathname.replace('/repos/o/r/contents/', ''));
+    if (route === '/git/ref/heads/main') {
+      if (req.headers['if-none-match'] === `"${head}"`) return send(304);
+      return send(200, { object: { sha: head } }, { etag: `"${head}"` });
+    }
+    if (route.startsWith('/git/blobs/')) return send(200, { content: Buffer.from(blobs.get(route.slice(11))!).toString('base64') });
+    if (route === '/git/trees') {
+      const tree = new Map(history.get(input.base_tree)!);
+      for (const change of input.tree as TreeChange[]) {
+        if (change.sha === null) {
+          if (!tree.delete(change.path)) return send(422);
+        } else tree.set(change.path, change.content ?? blobs.get(change.sha!)!);
+      }
+      const id = `t${++count}`;
+      trees.set(id, tree);
+      return send(201, { sha: id });
+    }
+    if (route.startsWith('/git/trees/')) {
+      const tree = [...history.get(route.slice(11))!].map(([path, text]) => ({ path, mode: '100644', type: 'blob', sha: sha(text) }));
+      return send(200, { truncated: false, tree });
+    }
+    if (route === '/git/commits') {
+      const id = `n${++count}`;
+      pending.set(id, { tree: input.tree, parent: input.parents[0], message: input.message });
+      return send(201, { sha: id });
+    }
+    if (route === '/git/refs/heads/main') {
+      beforeRefUpdate?.();
+      beforeRefUpdate = null;
+      const commit = pending.get(input.sha)!;
+      if (commit.parent !== head) return send(422);
+      store = new Map(trees.get(commit.tree)!);
+      head = input.sha;
+      history.set(head, new Map(store));
+      commits.push({ path: '', message: commit.message });
+      return send(200, {});
+    }
+
+    const path = decodeURIComponent(route.replace('/contents/', ''));
     const current = store.get(path);
     if (req.method === 'GET') {
       if (current === undefined) return send(404);
@@ -27,14 +96,11 @@ export async function startFakeGitHub(files: Record<string, string>) {
       if (req.headers['if-none-match'] === etag) return send(304);
       return send(200, { type: 'file', encoding: 'base64', content: Buffer.from(current).toString('base64'), sha: sha(current) }, { etag });
     }
-    let raw = '';
-    for await (const chunk of req) raw += chunk;
-    const body = JSON.parse(raw) as { sha?: string; content: string; message: string };
-    if (current !== undefined && !body.sha) return send(422);
-    if (current !== undefined && body.sha !== sha(current)) return send(409);
-    const text = Buffer.from(body.content, 'base64').toString();
+    if (current !== undefined && !input.sha) return send(422);
+    if (input.sha && (current === undefined || input.sha !== sha(current))) return send(409);
+    const text = Buffer.from(input.content, 'base64').toString();
     store.set(path, text);
-    commits.push({ path, message: body.message });
+    advance(path, input.message);
     send(200, { content: { sha: sha(text) } });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -42,14 +108,20 @@ export async function startFakeGitHub(files: Record<string, string>) {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     commits,
+    paths: () => [...store.keys()],
     read: (path: string) => store.get(path),
     /** 에이전트나 다른 사람이 저장소에 직접 커밋한 상황. */
     push: (path: string, edit: (text: string) => string) => {
       store.set(path, edit(store.get(path) ?? ''));
-      commits.push({ path, message: 'external' });
+      advance(path, 'external');
     },
-    remove: (path: string) => store.delete(path),
+    remove: (path: string) => {
+      store.delete(path);
+      advance(path, 'external');
+    },
     setDown: (value: boolean) => (down = value),
+    /** 이름 바꾸기 커밋이 올라가기 직전에 끼어든다. */
+    onceBeforeRefUpdate: (run: () => void) => (beforeRefUpdate = run),
     close: () => server.close(),
   };
 }

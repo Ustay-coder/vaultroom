@@ -13,7 +13,7 @@ import {
   type RoomStatus,
   type SaveState,
 } from '../shared/protocol.ts';
-import { GitHubDoc, RemoteError, type RemoteDoc } from './github.ts';
+import { configOf, GitHubDoc, RemoteError, type RemoteDoc } from './github.ts';
 import { initialSyncState, restoreRemoved, syncDoc, type SyncState } from './sync.ts';
 import type { Env } from './index.ts';
 
@@ -41,6 +41,8 @@ export class DocRoom extends DurableObject<Env> {
   #doc = new Y.Doc();
   #sync: SyncState = initialSyncState();
   #path: string | null = null;
+  /** 이 편집 서버의 id. 문서 이름이 바뀌어도 그대로다. */
+  #room = '';
   #loaded = false;
   #remote: RemoteDoc | null = null;
   #save: SaveState = { kind: 'saved' };
@@ -56,6 +58,7 @@ export class DocRoom extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
     this.#path = this.#meta<string>('path');
     this.#loaded = this.#path !== null;
+    this.#room = this.#meta<string>('room') ?? '';
     this.#sync = this.#loadSync() ?? initialSyncState();
     this.#loadDoc();
     if (this.#dirty) this.#save = { kind: 'dirty' };
@@ -72,9 +75,13 @@ export class DocRoom extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
+    const path = decodeURIComponent(request.headers.get('x-vaultroom-path') ?? '');
+    this.#room = decodeURIComponent(request.headers.get('x-vaultroom-room') ?? '');
+    this.#setMeta('room', this.#room);
+    if (this.#loaded && path !== this.#path) await this.moveTo(path);
     if (!this.#loaded) {
       // 처음 여는 문서는 원본을 읽은 뒤에 접속을 받는다. 빈 문서가 잠깐이라도 보이면 안 된다.
-      this.#path = decodeURIComponent(request.headers.get('x-vaultroom-path') ?? '');
+      this.#path = path;
       try {
         await this.#enqueue(false);
       } catch {
@@ -96,6 +103,27 @@ export class DocRoom extends DurableObject<Env> {
     if (present.length) server.send(awarenessMessage(present));
     await this.#schedule(Number(this.env.POLL_MS));
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** 이름을 바꾸기 전에 남은 수정을 저장한다. 다 저장됐으면 true. */
+  async flush(): Promise<boolean> {
+    if (!this.#loaded) return true;
+    await this.#enqueue(true).catch(() => {});
+    return this.#save.kind === 'saved' || this.#save.kind === 'dirty';
+  }
+
+  /** 저장소에서 파일이 옮겨졌다. 접속과 입력 중인 내용은 그대로 두고 저장할 곳만 바꾼다. */
+  async moveTo(path: string) {
+    if (!this.#loaded) return;
+    // 옛 경로로 저장하던 작업이 끝난 뒤에 바꾼다.
+    this.#running = this.#running.then(() => {
+      this.#path = path;
+      this.#remote = null;
+      this.#setMeta('path', path);
+      this.#announce();
+    });
+    await this.#enqueue(false).catch(() => {});
+    if (this.#dirty) await this.#schedule(Number(this.env.SAVE_IDLE_MS));
   }
 
   /** 브라우저는 WebSocket 연결이 거절된 이유를 볼 수 없어서, 연결한 뒤 이유를 보내고 끊는다. */
@@ -174,7 +202,7 @@ export class DocRoom extends DurableObject<Env> {
 
   async #run(push: boolean) {
     this.#remote ??= new GitHubDoc(
-      { api: this.env.GITHUB_API_URL, token: this.env.GITHUB_TOKEN, repo: this.env.GITHUB_REPO, branch: this.env.GITHUB_BRANCH },
+      configOf(this.env),
       this.#path!,
     );
     if (push) this.#setSave({ kind: 'saving' });
@@ -229,7 +257,8 @@ export class DocRoom extends DurableObject<Env> {
   }
 
   #statusMessage() {
-    const status: RoomStatus = { save: this.#save, conflict: this.#sync.conflict };
+    const isNew = this.#loaded && !this.#sync.base && !this.#sync.removed;
+    const status: RoomStatus = { room: this.#room, path: this.#path ?? '', isNew, save: this.#save, conflict: this.#sync.conflict };
     return message(MESSAGE_STATUS, (e) => encoding.writeVarString(e, JSON.stringify(status)));
   }
 

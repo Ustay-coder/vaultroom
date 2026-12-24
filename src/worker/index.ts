@@ -1,12 +1,15 @@
 import { isDocPath } from '../shared/path.ts';
 import { createSession, keyMatches, readSession } from './session.ts';
 import type { DocRoom } from './room.ts';
+import { roomName, vaultName, type Vault } from './vault.ts';
 
 export { DocRoom } from './room.ts';
+export { Vault } from './vault.ts';
 
 export interface Env {
   ASSETS: Fetcher;
   DOC_ROOM: DurableObjectNamespace<DocRoom>;
+  VAULT: DurableObjectNamespace<Vault>;
   GITHUB_API_URL: string;
   GITHUB_REPO: string;
   GITHUB_BRANCH: string;
@@ -33,6 +36,7 @@ export default {
     const name = await readSession(request, env.ACCESS_KEY);
     if (!name) return new Response('unauthorized', { status: 401 });
     if (url.pathname === '/api/session') return Response.json({ name, defaultDoc: env.DEFAULT_DOC });
+    if (url.pathname === '/api/docs') return docs(request, env, name);
     if (url.pathname.startsWith('/ws/')) return connect(request, env, url, name);
     return new Response('not found', { status: 404 });
   },
@@ -51,7 +55,19 @@ async function login(request: Request, env: Env, url: URL) {
   });
 }
 
-function connect(request: Request, env: Env, url: URL, name: string) {
+/** 목록 보기(GET), 새 문서(POST), 이름 바꾸기(PATCH). */
+async function docs(request: Request, env: Env, name: string) {
+  const vault = env.VAULT.getByName(vaultName(env));
+  const body = request.method === 'GET' ? null : await request.json<{ path?: unknown; to?: unknown }>().catch(() => null);
+  let result;
+  if (request.method === 'GET') result = await vault.list();
+  else if (request.method === 'POST' && typeof body?.path === 'string') result = await vault.create(body.path, name);
+  else if (request.method === 'PATCH' && typeof body?.path === 'string' && typeof body.to === 'string') result = await vault.rename(body.path, body.to, name);
+  else return new Response('bad request', { status: 400 });
+  return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
+}
+
+async function connect(request: Request, env: Env, url: URL, name: string) {
   if (request.headers.get('upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
   let path: string;
   try {
@@ -61,7 +77,9 @@ function connect(request: Request, env: Env, url: URL, name: string) {
   }
   if (!isDocPath(path)) return new Response('bad path', { status: 400 });
   const headers = new Headers(request.headers);
-  headers.set('x-vaultroom-path', encodeURIComponent(path));
+  const target = await env.VAULT.getByName(vaultName(env)).resolve(path, url.searchParams.get('room'));
+  headers.set('x-vaultroom-room', encodeURIComponent(target.room));
+  headers.set('x-vaultroom-path', encodeURIComponent(target.path));
   headers.set('x-vaultroom-user', encodeURIComponent(name));
-  return env.DOC_ROOM.getByName(`${env.GITHUB_REPO}@${env.GITHUB_BRANCH}:${path}`).fetch(new Request(request, { headers }));
+  return env.DOC_ROOM.getByName(roomName(env, target.room)).fetch(new Request(request, { headers }));
 }

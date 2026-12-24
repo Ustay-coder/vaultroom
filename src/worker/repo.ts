@@ -1,0 +1,151 @@
+import { FileIndex, rewriteLinks } from '../shared/links.ts';
+import { decodeBase64, githubRequest, RemoteError, type GitHubConfig } from './github.ts';
+
+interface Entry {
+  path: string;
+  mode: string;
+  type: string;
+  sha: string;
+}
+
+export interface Tree {
+  commit: string;
+  entries: Entry[];
+}
+
+/** 한 번에 읽는 문서 수. 많으면 GitHub가 응답을 만들다 시간을 넘긴다. */
+const READ_BATCH = 50;
+const MAX_ROUNDS = 3;
+
+const isVisible = (path: string) => path.split('/').every((part) => !part.startsWith('.'));
+
+/** 저장소 전체를 다루는 작업. 파일 목록과 이름 바꾸기. */
+export class GitHubRepo {
+  #head: { etag: string; commit: string } | null = null;
+  #tree: Tree | null = null;
+
+  constructor(private readonly config: GitHubConfig) {}
+
+  /** 숨김 폴더를 뺀 모든 파일. 저장소가 그대로면 다시 받지 않는다. */
+  async tree(): Promise<Tree> {
+    const commit = await this.#readHead();
+    if (this.#tree?.commit === commit) return this.#tree;
+    const body = await this.#json<{ truncated: boolean; tree: Entry[] }>('파일 목록을 읽지', `/git/trees/${commit}?recursive=1`);
+    if (body.truncated) throw new RemoteError('저장소에 파일이 너무 많아 목록을 만들 수 없습니다');
+    return (this.#tree = { commit, entries: body.tree.filter((e) => e.type === 'blob' && isVisible(e.path)) });
+  }
+
+  /**
+   * 파일 이동과 링크 수정을 커밋 하나로 올린다. 그사이 다른 커밋이 생기면 처음부터 다시 계산한다.
+   * 고친 문서의 수를 돌려준다. check는 최신 목록으로 이동해도 되는지 확인하고, 안 되면 예외를 던진다.
+   */
+  async rename(from: string, to: string, editor: string, check: (tree: Tree) => void, beforePublish: () => void): Promise<number> {
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const tree = await this.tree();
+      check(tree);
+      const file = tree.entries.find((e) => e.path === from)!;
+      const edited = await this.#relink(tree, from, to);
+      const own = edited.get(from);
+      edited.delete(from);
+      const changes = [
+        { path: from, mode: file.mode, type: 'blob', sha: null },
+        { path: to, mode: file.mode, type: 'blob', ...(own === undefined ? { sha: file.sha } : { content: own }) },
+        ...[...edited].map(([path, content]) => ({ path, mode: tree.entries.find((e) => e.path === path)!.mode, type: 'blob', content })),
+      ];
+      const next = await this.#json<{ sha: string }>('이름을 바꾸지', '/git/trees', { base_tree: tree.commit, tree: changes });
+      const links = edited.size ? `링크를 고친 문서: ${edited.size}개\n` : '';
+      const commit = await this.#json<{ sha: string }>('이름을 바꾸지', '/git/commits', {
+        message: `${from} 이름을 ${to}로 변경\n\n${links}편집: ${editor}`,
+        tree: next.sha,
+        parents: [tree.commit],
+      });
+      beforePublish();
+      if (await this.#publish(commit.sha)) return edited.size;
+    }
+    throw new RemoteError('저장소가 계속 바뀌어 이름을 바꾸지 못했습니다. 잠시 뒤 다시 해 주세요');
+  }
+
+  /** 이름을 바꾸면 내용이 달라지는 문서와 그 새 내용. */
+  async #relink(tree: Tree, from: string, to: string): Promise<Map<string, string>> {
+    const paths = tree.entries.map((e) => e.path);
+    const before = new FileIndex(paths);
+    const after = new FileIndex(paths.map((p) => (p === from ? to : p)));
+    const rewrite = (path: string, text: string) => rewriteLinks(text, path, { from, to }, before, after);
+
+    const docs = tree.entries.filter((e) => e.path.endsWith('.md') && e.mode !== '120000');
+    const edited = new Map<string, string>();
+    for (let i = 0; i < docs.length; i += READ_BATCH) {
+      const batch = docs.slice(i, i + READ_BATCH);
+      const texts = await this.#readTexts(batch);
+      for (const [n, doc] of batch.entries()) {
+        const text = texts[n];
+        if (text !== null && rewrite(doc.path, text!) === text) continue;
+        // GraphQL은 큰 문서를 자르고 깨진 글자를 바꿔 주므로, 고칠 문서는 원본 바이트로 다시 읽는다.
+        const blob = await this.#json<{ content: string }>('문서를 읽지', `/git/blobs/${doc.sha}`);
+        const original = decodeBase64(blob.content);
+        if (original === null) continue;
+        const next = rewrite(doc.path, original);
+        if (next !== original) edited.set(doc.path, next);
+      }
+    }
+    return edited;
+  }
+
+  /** 문서마다 요청하면 큰 볼트에서 Worker의 요청 한도를 넘어서 묶어서 읽는다. 온전히 읽지 못한 문서는 null이다. */
+  async #readTexts(docs: Entry[]): Promise<(string | null)[]> {
+    const [owner, name] = this.config.repo.split('/');
+    const fields = docs.map((doc, n) => `d${n}: object(oid: "${doc.sha}") { ... on Blob { text isTruncated } }`).join('\n');
+    const res = await githubRequest(this.config, '/graphql', {
+      method: 'POST',
+      body: JSON.stringify({
+        query: `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
+        variables: { owner, name },
+      }),
+    });
+    if (!res.ok) throw new RemoteError(`GitHub에서 문서를 읽지 못했습니다 (${res.status})`);
+    const { data } = await res.json<{ data?: { repository?: Record<string, { text: string | null; isTruncated: boolean } | null> } }>();
+    if (!data?.repository) throw new RemoteError('GitHub에서 문서를 읽지 못했습니다');
+    return docs.map((_, n) => {
+      const blob = data.repository![`d${n}`];
+      return blob && !blob.isTruncated ? blob.text : null;
+    });
+  }
+
+  /** 브랜치를 새 커밋으로 옮긴다. 다른 커밋이 먼저 올라왔으면 아무것도 바꾸지 않고 false를 돌려준다. */
+  async #publish(commit: string): Promise<boolean> {
+    try {
+      const res = await this.#request(`/git/refs/heads/${this.#branch}`, { method: 'PATCH', body: JSON.stringify({ sha: commit, force: false }) });
+      if (res.ok) return true;
+      if (res.status !== 422 && res.status !== 409) throw new RemoteError(`GitHub에 저장하지 못했습니다 (${res.status})`);
+    } catch (error) {
+      // 응답만 잃고 커밋은 올라갔을 수 있다.
+      if ((await this.#readHead().catch(() => null)) !== commit) throw error;
+      return true;
+    }
+    return false;
+  }
+
+  async #readHead(): Promise<string> {
+    const res = await this.#request(`/git/ref/heads/${this.#branch}`, { headers: this.#head ? { 'If-None-Match': this.#head.etag } : {} });
+    if (res.status === 304 && this.#head) return this.#head.commit;
+    if (!res.ok) throw new RemoteError(`저장소나 브랜치를 읽을 수 없습니다 (${res.status})`);
+    const commit = (await res.json<{ object: { sha: string } }>()).object.sha;
+    const etag = res.headers.get('etag');
+    this.#head = etag ? { etag, commit } : null;
+    return commit;
+  }
+
+  get #branch() {
+    return this.config.branch.split('/').map(encodeURIComponent).join('/');
+  }
+
+  #request(path: string, init?: RequestInit) {
+    return githubRequest(this.config, `/repos/${this.config.repo}${path}`, init);
+  }
+
+  async #json<T>(what: string, path: string, body?: unknown): Promise<T> {
+    const res = await this.#request(path, body ? { method: 'POST', body: JSON.stringify(body) } : {});
+    if (!res.ok) throw new RemoteError(`GitHub에서 ${what} 못했습니다 (${res.status})`);
+    return res.json<T>();
+  }
+}
