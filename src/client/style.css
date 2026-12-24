@@ -21,7 +21,10 @@ button { cursor: pointer; }
 #login { max-width: 320px; margin: 18vh auto 0; padding: 0 16px; display: grid; gap: 16px; }
 #login h1 { margin: 0; font-size: 24px; }
 #login label { display: grid; gap: 6px; }
-#login button { background: var(--accent); color: var(--page); border-color: transparent; }
+#key-login { display: grid; gap: 16px; }
+#login button, .button { background: var(--accent); color: var(--page); border-color: transparent; }
+.button { display: block; padding: 10px 12px; border-radius: 6px; text-align: center; text-decoration: none; }
+#logout { margin-top: 20px; padding: 4px 8px; border: 0; color: var(--quiet); font-size: 13px; }
 header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
 #title { margin-right: auto; overflow-wrap: anywhere; }
 #people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }

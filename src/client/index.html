@@ -11,9 +11,12 @@
   <body>
     <form id="login" hidden>
       <h1>Vaultroom</h1>
-      <label>이름 <input name="name" autocomplete="name" maxlength="40" required /></label>
-      <label>접속 키 <input name="key" type="password" autocomplete="current-password" required /></label>
-      <button>들어가기</button>
+      <div id="key-login" hidden>
+        <label>이름 <input name="name" autocomplete="name" maxlength="40" required /></label>
+        <label>접속 키 <input name="key" type="password" autocomplete="current-password" required /></label>
+        <button>들어가기</button>
+      </div>
+      <a id="google-login" class="button" hidden>구글 계정으로 들어가기</a>
       <p id="login-error" role="alert"></p>
     </form>
     <div id="app" hidden>
@@ -29,6 +32,7 @@
         <button id="create" type="button">새 문서</button>
         <p id="list-note" role="status"></p>
         <div id="tree"></div>
+        <button id="logout" type="button">로그아웃</button>
       </nav>
       <div id="content">
         <section id="removed" class="notice" role="alert" hidden>
