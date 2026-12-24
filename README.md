@@ -18,7 +18,7 @@
 
 ## 실행하기
 
-Node.js 22 이상과 문서용 GitHub 저장소가 필요합니다. 문서 저장소는 이 코드 저장소와 따로 만들고, 조직 문서라면 비공개로 두세요.
+Node.js 22.6 이상과 문서용 GitHub 저장소가 필요합니다. 문서 저장소는 이 코드 저장소와 따로 만들고, 조직 문서라면 비공개로 두세요.
 
 1. 문서 저장소 하나에만 접근하는 [세분화된 액세스 토큰](https://github.com/settings/personal-access-tokens/new)을 만듭니다. 권한은 Contents 읽기와 쓰기만 켭니다.
 2. `.dev.vars.example`을 `.dev.vars`로 복사하고 값을 채웁니다.
@@ -44,6 +44,17 @@ npm run dev
 회사 도메인이 없으면 대상을 **외부**로 정하고 **테스트 사용자**에 들어올 사람을 추가합니다. 그리고 `GOOGLE_DOMAIN` 대신 `GOOGLE_EMAILS`에 허용할 Gmail 주소를 쉼표로 나눠 적습니다.
 
 `GOOGLE_DOMAIN`의 Google Workspace가 관리하는 계정과 `GOOGLE_EMAILS`에 적은 계정만 들어올 수 있습니다. 구글 로그인을 켜면 접속 키로는 들어올 수 없습니다. 로그인은 7일 동안 유지되므로, 회사 계정을 막아도 그 전에 로그인한 화면은 최대 7일 동안 쓸 수 있습니다. 바로 막으려면 `SESSION_SECRET`을 바꾸고 다시 배포합니다.
+
+## 옵시디언 볼트 옮기기
+
+볼트를 이미 GitHub 저장소로 동기화하고 있다면 변환할 것이 없습니다. 연결하기 전에 볼트가 있는 컴퓨터마다 점검을 실행하세요.
+
+```bash
+git -C ~/Documents/볼트 fetch
+npm run check-vault -- ~/Documents/볼트
+```
+
+push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문서, 깨진 링크를 알려 줍니다. 점검은 파일을 읽기만 합니다. 폴더는 옵시디언에서 여는 볼트의 맨 위 폴더를 적습니다. 문서 이름 없이 개수만 보려면 끝에 `--counts`를 붙입니다. 정리가 끝나면 `.dev.vars`의 `GITHUB_REPO`와 `GITHUB_BRANCH`를 그 저장소로 바꿉니다.
 
 ## 동작 방식
 

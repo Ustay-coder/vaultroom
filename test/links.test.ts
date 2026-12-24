@@ -74,3 +74,14 @@ test('링크 뒤의 제목과 블록 이름으로 줄을 찾는다', () => {
   expect(findHash(lines, '^b1')).toBe(1);
   expect(findHash(lines, '없음')).toBe(-1);
 });
+
+test('../ 단계가 틀려도 옵시디언처럼 경로 끝이 같은 문서를 찾는다', () => {
+  const files = ['가/폴더/문서.md', '가/다른/글.md'];
+  expect(new FileIndex(files).find('../../폴더/문서', '가/다른/글.md')).toBe('가/폴더/문서.md');
+  expect(rename(files, '가/폴더/문서.md', '가/폴더/새 문서.md', '가/다른/글.md', '[[../../폴더/문서]]')).toBe('[[../폴더/새 문서]]');
+});
+
+test('대괄호로 싸인 글자의 마크다운 링크를 위키 링크로 읽지 않는다', () => {
+  const text = '[[문서]](/주소/[문서]) [[문서]](https://a.b) [[문서]](필수)';
+  expect(rename(['문서.md', '글.md'], '문서.md', '새 문서.md', '글.md', text)).toBe('[[문서]](/주소/[문서]) [[문서]](https://a.b) [[새 문서]](필수)');
+});

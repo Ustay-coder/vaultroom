@@ -11,7 +11,7 @@ import { isImage } from '../shared/path.ts';
  */
 
 const HIDDEN_MARKS = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'StrikethroughMark']);
-const WIKILINK = /!?\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\]/g;
+const WIKILINK = /!?\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\](?!\((?:\.{0,2}\/|[a-z][a-z\d+.-]*:))/g;
 
 const hide = Decoration.replace({});
 

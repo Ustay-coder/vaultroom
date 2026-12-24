@@ -20,8 +20,9 @@ export class FileIndex {
 
   /** 옵시디언처럼 전체 경로를 먼저 보고, 없으면 끝부분이 같은 파일 가운데 가까운 것을 고른다. */
   find(target: string, source: string): string | null {
-    if (/^\.\.?\//.test(target)) return this.relative(target, source);
-    const path = target.replace(/^\//, '');
+    // 옵시디언은 ../를 푼 자리에 파일이 없으면 그 경로로 끝나는 파일을 찾는다.
+    const path = /^\.\.?\//.test(target) ? unfold(target, source) : target.replace(/^\//, '');
+    if (path === null) return null;
     const exact = this.exact(path);
     if (exact) return exact;
     for (const key of [pathKey(path), pathKey(`${path}.md`)]) {
@@ -35,18 +36,25 @@ export class FileIndex {
   }
 
   relative(target: string, source: string): string | null {
-    const parts = folderOf(source).split('/').slice(0, -1);
-    for (const part of target.split('/')) {
-      if (part === '..') {
-        if (!parts.length) return null;
-        parts.pop();
-      } else if (part !== '.') parts.push(part);
-    }
-    return this.exact(parts.join('/'));
+    const path = unfold(target, source);
+    return path === null ? null : this.exact(path);
   }
 }
 
-const WIKILINK = /(\[\[)([^\[\]\n|#^]+?)(?=\\?\||[#^]|\]\])(?=[^\[\]\n]*\]\])/g;
+/** 상대 경로를 볼트 맨 위부터의 경로로 푼다. 볼트 밖으로 나가면 null. */
+function unfold(target: string, source: string): string | null {
+  const parts = folderOf(source).split('/').slice(0, -1);
+  for (const part of target.split('/')) {
+    if (part === '..') {
+      if (!parts.length) return null;
+      parts.pop();
+    } else if (part !== '.') parts.push(part);
+  }
+  return parts.join('/');
+}
+
+// [[글자]](주소)는 글자가 대괄호로 싸인 마크다운 링크다. [[문서]](설명)과는 괄호 안이 주소 꼴인지로 가른다.
+const WIKILINK = /(\[\[)([^\[\]\n|#^]+?)(?=\\?\||[#^]|\]\])(?=[^\[\]\n]*\]\](?!\((?:\.{0,2}\/|[a-z][a-z\d+.-]*:)))/g;
 const MARKDOWN_LINK = /(\]\()(<[^<>\n]+>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*)(?=\s*(?:"[^"\n]*"|'[^'\n]*')?\s*\))/g;
 
 /**
@@ -160,4 +168,19 @@ export function findHash(lines: string[], hash: string): number {
   // GitHub는 띄어쓰기를 -로 바꾸고 문장 부호를 뺀 이름을 쓴다.
   const key = (text: string) => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   return lines.findIndex((line) => /^#{1,6}\s/.test(line) && key(line) === key(last));
+}
+
+/** 가리키는 파일이 없는 링크. 웹 주소는 보지 않는다. */
+export function brokenLinks(text: string, source: string, files: FileIndex): string[] {
+  const code = codeRanges(text);
+  const found: string[] = [];
+  for (const [pattern, wiki] of [[WIKILINK, true], [MARKDOWN_LINK, false]] as const) {
+    for (const match of text.matchAll(pattern)) {
+      if (code.some(([from, to]) => from <= match.index && match.index < to)) continue;
+      const target = match[2]!.replace(/^<|>$/g, '');
+      if (!wiki && /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(target)) continue;
+      if (linkTarget({ wiki, target }, source, files)?.kind !== 'file') found.push(target);
+    }
+  }
+  return found;
 }
