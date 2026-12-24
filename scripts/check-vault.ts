@@ -15,6 +15,8 @@ interface Section {
   /** 왜 문제이고 무엇을 하면 되는지. */
   advice: string;
   items: string[];
+  /** 이름 없이 볼 수 있는 원인별, 폴더별 개수. */
+  breakdown?: string[];
 }
 
 export interface Report {
@@ -108,6 +110,21 @@ export function checkVault(vault: string): Report {
     return root !== undefined;
   };
 
+  const untracked = list('--others', '--exclude-standard').filter(isFilePath);
+  const ignored = list('--others', '--ignored', '--exclude-standard').filter(isFilePath);
+  const onDisk = new FileIndex([...files, ...untracked, ...ignored]);
+  const reasons = new Map<string, number>();
+  const sources = new Map<string, number>();
+  const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+  const explain = (target: string, source: string) => {
+    const name = target.replace(/#.*$/, '').trim();
+    const last = name.slice(name.lastIndexOf('/') + 1);
+    if (onDisk.find(name, source)) return '이 컴퓨터에는 있지만 Git에 없는 파일';
+    if (name.endsWith('/') || files.some((path) => pathKey(path).startsWith(`${pathKey(name)}/`))) return '파일이 아니라 폴더를 가리킴';
+    if (name.includes('/') && onDisk.find(last, source)) return '같은 이름의 파일이 다른 폴더에 있음';
+    return /\.[a-z\d]{1,5}$/i.test(last) && !/\.md$/i.test(last) ? '첨부 파일이 없음' : '그런 이름의 문서가 없음';
+  };
+
   const texts = new Map<string, string>();
   const [conflicted, large, encoding, pointers, plugins, broken]: string[][] = [[], [], [], [], [], []];
   for (const path of docs) {
@@ -124,7 +141,10 @@ export function checkVault(vault: string): Report {
     const used = new Set([...text.matchAll(/^ {0,3}(?:`{3,}|~{3,})\s*(dataviewjs|dataview|tasks|templater|button|kanban|excalidraw|query)\b/gm)].map((m) => m[1]!));
     if (used.size) plugins!.push(`${path} (${[...used].join(', ')})`);
     for (const target of brokenLinks(text, path, index)) {
-      if (!worksFromAbove(target)) broken!.push(`${path} → ${target}`);
+      if (worksFromAbove(target)) continue;
+      broken!.push(`${path} → ${target}`);
+      count(reasons, explain(target, path));
+      count(sources, path.split('/').slice(0, -1).slice(0, 2).join('/') || '맨 위 폴더');
     }
   }
   for (const path of files) {
@@ -140,7 +160,11 @@ export function checkVault(vault: string): Report {
   add(blocking, 'UTF-8이 아닌 문서', '웹에서 열 수 없습니다. UTF-8로 다시 저장해 주세요.', encoding!);
 
   add(notes, '깨진 링크', '가리키는 파일이 저장소에 없습니다. 옵시디언에서도 이미 끊겨 있거나, 파일이 Git에 올라가지 않은 경우입니다.', broken!);
-  add(notes, 'Git이 무시하는 파일', '.gitignore 때문에 다른 컴퓨터와 웹에는 없습니다.', list('--others', '--ignored', '--exclude-standard').filter(isFilePath));
+  if (broken!.length) {
+    const top = (counts: Map<string, number>, size: number) => [...counts].sort((a, b) => b[1] - a[1]).slice(0, size).map(([key, n]) => `${key}: ${n}`);
+    notes.at(-1)!.breakdown = ['원인', ...top(reasons, 5).map((line) => `  ${line}`), '링크가 있는 폴더 (많은 순)', ...top(sources, 8).map((line) => `  ${line}`)];
+  }
+  add(notes, 'Git이 무시하는 파일', '.gitignore 때문에 다른 컴퓨터와 웹에는 없습니다.', ignored);
   add(notes, 'Git LFS로 올린 파일', '웹에서 그림 대신 빈칸으로 보입니다.', [...lfs]);
   add(notes, '플러그인이 그리는 내용', '웹에서는 결과 대신 코드가 그대로 보입니다.', plugins!);
   add(notes, '캔버스 파일', '웹에서 열 수 없습니다. 파일은 그대로 남습니다.', files.filter((path) => path.endsWith('.canvas')));
@@ -165,15 +189,16 @@ function communityPlugins(vault: string): string[] {
 
 /** 문서 이름 없이 항목과 개수만. 다른 사람에게 보낼 때 쓴다. */
 export function renderCounts({ summary, blocking, notes }: Report): string {
-  const lines = (sections: Section[]) => (sections.length ? sections.map(({ title, items }) => `- ${title}: ${items.length}`) : ['- 없음']);
+  const lines = (sections: Section[]) => (sections.length ? sections.flatMap(({ title, items, breakdown = [] }) => [`- ${title}: ${items.length}`, ...breakdown.map((line) => `  ${line}`)]) : ['- 없음']);
   return [summary[0], '', '# 옮기기 전에 정리할 것', ...lines(blocking), '', '# 알아 둘 것', ...lines(notes)].join('\n');
 }
 
 export function render({ summary, blocking, notes }: Report, limit: number): string {
   const count = (sections: Section[]) => sections.reduce((sum, section) => sum + section.items.length, 0);
-  const section = ({ title, advice, items }: Section) => [
+  const section = ({ title, advice, items, breakdown = [] }: Section) => [
     `## ${title} (${items.length})`,
     advice,
+    ...breakdown,
     ...items.slice(0, limit).map((item) => `- ${item.replace(/[\u0000-\u001f\u007f]/g, '?')}`),
     ...(items.length > limit ? [`- 외 ${items.length - limit}개. 모두 보려면 끝에 --all을 붙이세요.`] : []),
     '',
