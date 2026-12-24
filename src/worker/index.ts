@@ -1,5 +1,5 @@
 import { folderPrefix, isDocPath, isFilePath, isInside, MAX_IMAGE_BYTES } from '../shared/path.ts';
-import { configOf, githubRequest } from './github.ts';
+import { configOf, githubFetch } from './github.ts';
 import { cleanName, finishLogin, startLogin } from './google.ts';
 import { keyMatches, readCookie, SESSION_COOKIE, SESSION_S, signedCookie } from './session.ts';
 import { serveMcp } from './mcp.ts';
@@ -157,8 +157,9 @@ async function file(env: Env, url: URL) {
   const encoded = path.split('/').map(encodeURIComponent).join('/');
   let res: Response;
   try {
-    res = await githubRequest(configOf(env), `/repos/${env.GITHUB_REPO}/contents/${encoded}?ref=${encodeURIComponent(env.GITHUB_BRANCH)}`, {
+    res = await githubFetch(configOf(env), `/repos/${env.GITHUB_REPO}/contents/${encoded}?ref=${encodeURIComponent(env.GITHUB_BRANCH)}`, {
       headers: { Accept: 'application/vnd.github.raw+json' },
+      signal: AbortSignal.timeout(60_000),
     });
   } catch {
     return new Response('GitHub에 연결하지 못했습니다', { status: 502 });

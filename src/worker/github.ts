@@ -123,19 +123,18 @@ export async function addFile(config: GitHubConfig, path: string, bytes: Uint8Ar
 }
 
 export async function githubRequest(config: GitHubConfig, path: string, init: RequestInit = {}): Promise<Response> {
-  const send = () =>
-    fetch(config.api + path, {
-      ...init,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(20_000),
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${config.token}`,
-        'User-Agent': 'vaultroom',
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...init.headers,
-      },
-    });
+  const send = async () => {
+    // 남은 타이머는 Durable Object가 쉬지 못하게 해 요금이 계속 나간다. 응답을 다 받으면 바로 끈다.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(new DOMException('timed out', 'TimeoutError')), 20_000);
+    try {
+      const res = await githubFetch(config, path, { ...init, signal: abort.signal });
+      const body = await res.arrayBuffer();
+      return new Response(body.byteLength ? body : null, { status: res.status, headers: res.headers });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
     // 쉬는 동안 끊긴 연결을 다시 쓰다 실패할 수 있어 읽기는 한 번 더 해 본다. 쓰기는 이미 반영됐을 수 있어 그대로 알린다.
     return await (init.method ? send() : send().catch(send));
@@ -145,6 +144,20 @@ export async function githubRequest(config: GitHubConfig, path: string, init: Re
     throw new RemoteError(timedOut ? 'GitHub가 20초 안에 응답하지 않았습니다' : `GitHub에 연결하지 못했습니다 (${error instanceof Error ? error.message : error})`);
   }
 }
+
+/** 응답을 메모리에 모으지 않고 그대로 넘길 때 쓴다. */
+export const githubFetch = (config: GitHubConfig, path: string, init: RequestInit = {}) =>
+  fetch(config.api + path, {
+    ...init,
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${config.token}`,
+      'User-Agent': 'vaultroom',
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...init.headers,
+    },
+  });
 
 /** UTF-8이 아니면 null. */
 export function decodeBase64(base64: string): string | null {

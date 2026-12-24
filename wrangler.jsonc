@@ -3,6 +3,9 @@
   "name": "vaultroom",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-01",
+  // 버전마다 생기는 미리보기 주소도 진짜 문서에 연결되므로 만들지 않는다.
+  "preview_urls": false,
+  "observability": { "enabled": true },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

@@ -1,0 +1,17 @@
+# 배포용 설정. 이 파일을 .prod.vars로 복사해 채우세요. 커밋하지 마세요.
+# 문서 저장소 하나만 고른 fine-grained 토큰. 권한은 Contents 읽기와 쓰기만 줍니다.
+GITHUB_TOKEN=
+GITHUB_REPO=소유자/문서저장소
+GITHUB_BRANCH=main
+DEFAULT_DOC=index.md
+# 저장소의 한 폴더만 보여 주려면 폴더 이름을 적습니다. 비우면 전체입니다.
+VAULT_FOLDER=
+ATTACHMENT_FOLDER=./attachments
+
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# 들어올 사람. 회사 도메인이나 이메일 목록 가운데 하나는 채웁니다.
+GOOGLE_DOMAIN=
+GOOGLE_EMAILS=
+# openssl rand -hex 32 로 새로 만듭니다. .dev.vars의 값을 다시 쓰지 마세요.
+SESSION_SECRET=
