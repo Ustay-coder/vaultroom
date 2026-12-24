@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { checkVault, render } from '../scripts/check-vault.ts';
+import { checkVault, render, renderCounts } from '../scripts/check-vault.ts';
 
 let root = '';
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -89,4 +89,16 @@ test('웹에서 열 수 없거나 다르게 보일 문서를 찾는다', () => {
     '링크나 윈도우에서 문제가 되는 문서 이름': ['질문?.md'],
     '켜 둔 커뮤니티 플러그인': ['dataview'],
   });
+});
+
+test('볼트 안쪽 폴더를 점검하면 링크가 깨졌다고 하지 않고 맨 위 폴더를 알려 준다', () => {
+  const { local } = vault({ '회사/팀/가.md': '[[회사/팀/나|나]] ![[회사/팀/그림.png]] [[회사/팀/나#절]] [[회사/팀/없음]]', '회사/팀/나.md': '글', '회사/팀/그림.png': 'x' });
+  const inner = checkVault(join(local, '회사/팀'));
+  expect(titles(inner.blocking)).toEqual({ '볼트의 맨 위 폴더가 아님': [local] });
+  expect(inner.blocking[0]!.advice).toContain('링크 3개');
+  expect(titles(inner.notes)).toEqual({ '깨진 링크': ['가.md → 회사/팀/없음'] });
+
+  const top = checkVault(local);
+  expect(top.blocking).toEqual([]);
+  expect(renderCounts(top)).toBe('문서 2개, 첨부 파일 1개\n\n# 옮기기 전에 정리할 것\n- 없음\n\n# 알아 둘 것\n- 깨진 링크: 1');
 });

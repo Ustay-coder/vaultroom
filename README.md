@@ -38,7 +38,7 @@ git -C ~/Documents/볼트 fetch
 npm run check-vault -- ~/Documents/볼트
 ```
 
-push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문서, 깨진 링크를 알려 줍니다. 점검은 파일을 읽기만 합니다. 정리가 끝나면 `.dev.vars`의 `GITHUB_REPO`와 `GITHUB_BRANCH`를 그 저장소로 바꿉니다.
+push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문서, 깨진 링크를 알려 줍니다. 점검은 파일을 읽기만 합니다. 폴더는 옵시디언에서 여는 볼트의 맨 위 폴더를 적습니다. 문서 이름 없이 개수만 보려면 끝에 `--counts`를 붙입니다. 정리가 끝나면 `.dev.vars`의 `GITHUB_REPO`와 `GITHUB_BRANCH`를 그 저장소로 바꿉니다.
 
 ## 동작 방식
 

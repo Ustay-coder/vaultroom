@@ -97,6 +97,17 @@ export function checkVault(vault: string): Report {
     [...names.values()].filter((same) => same.length > 1).map((same) => same.map((path) => (path === path.normalize('NFC') ? path : `${path} (자모 분리)`)).join(' / ')),
   );
 
+  // 볼트 맨 위가 아니라 그 안의 폴더를 점검하면, 볼트 맨 위부터 적은 링크가 모두 깨져 보인다.
+  const prefix = tryGit('rev-parse', '--show-prefix') ?? '';
+  const folders = prefix.split('/').filter(Boolean);
+  const above = folders.map((_, n) => ({ start: pathKey(`${folders.slice(n).join('/')}/`), up: folders.length - n, count: 0 }));
+  /** 위 폴더를 볼트로 보면 이어지는 링크인가. */
+  const worksFromAbove = (target: string) => {
+    const root = above.find(({ start }) => pathKey(target).startsWith(start) && index.exact(target.normalize('NFC').slice(start.length).replace(/#.*$/, '')));
+    if (root) root.count++;
+    return root !== undefined;
+  };
+
   const texts = new Map<string, string>();
   const [conflicted, large, encoding, pointers, plugins, broken]: string[][] = [[], [], [], [], [], []];
   for (const path of docs) {
@@ -113,7 +124,7 @@ export function checkVault(vault: string): Report {
     const used = new Set([...text.matchAll(/^ {0,3}(?:`{3,}|~{3,})\s*(dataviewjs|dataview|tasks|templater|button|kanban|excalidraw|query)\b/gm)].map((m) => m[1]!));
     if (used.size) plugins!.push(`${path} (${[...used].join(', ')})`);
     for (const target of brokenLinks(text, path, index)) {
-      broken!.push(`${path} → ${target}`);
+      if (!worksFromAbove(target)) broken!.push(`${path} → ${target}`);
     }
   }
   for (const path of files) {
@@ -135,8 +146,11 @@ export function checkVault(vault: string): Report {
   add(notes, '캔버스 파일', '웹에서 열 수 없습니다. 파일은 그대로 남습니다.', files.filter((path) => path.endsWith('.canvas')));
   add(notes, '링크나 윈도우에서 문제가 되는 문서 이름', '열고 고칠 수는 있습니다. 이름을 바꾸는 편이 좋습니다.', docs.filter((path) => !isNewDocPath(path.normalize('NFC'))));
   add(notes, '켜 둔 커뮤니티 플러그인', '웹에서는 동작하지 않습니다. 꼭 필요한 것이 있는지 확인해 주세요.', communityPlugins(vault));
-  const prefix = tryGit('rev-parse', '--show-prefix');
-  if (prefix) add(notes, '볼트가 저장소의 하위 폴더에 있음', '웹에는 저장소 전체가 보입니다. 볼트만 담은 저장소를 쓰는 편이 좋습니다.', [prefix]);
+  const root = above.sort((a, b) => b.count - a.count)[0];
+  if (root?.count) {
+    const folder = resolve(vault, ...Array<string>(root.up).fill('..'));
+    add(blocking, '볼트의 맨 위 폴더가 아님', `링크 ${root.count}개가 위 폴더부터 적혀 있습니다. 아래 폴더로 다시 점검해 주세요.`, [folder]);
+  } else if (prefix) add(notes, '볼트가 저장소의 하위 폴더에 있음', '웹에는 저장소 전체가 보입니다. 볼트만 담은 저장소를 쓰는 편이 좋습니다.', [prefix]);
   return { summary, blocking, notes };
 }
 
@@ -147,6 +161,12 @@ function communityPlugins(vault: string): string[] {
   } catch {
     return [];
   }
+}
+
+/** 문서 이름 없이 항목과 개수만. 다른 사람에게 보낼 때 쓴다. */
+export function renderCounts({ summary, blocking, notes }: Report): string {
+  const lines = (sections: Section[]) => (sections.length ? sections.map(({ title, items }) => `- ${title}: ${items.length}`) : ['- 없음']);
+  return [summary[0], '', '# 옮기기 전에 정리할 것', ...lines(blocking), '', '# 알아 둘 것', ...lines(notes)].join('\n');
 }
 
 export function render({ summary, blocking, notes }: Report, limit: number): string {
@@ -178,7 +198,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     process.exit(2);
   }
   try {
-    console.log(render(checkVault(resolve(vault)), args.includes('--all') ? Infinity : 20));
+    const report = checkVault(resolve(vault));
+    console.log(args.includes('--counts') ? renderCounts(report) : render(report, args.includes('--all') ? Infinity : 20));
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 2;
