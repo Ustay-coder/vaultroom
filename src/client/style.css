@@ -30,6 +30,9 @@ header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; a
 #people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 #people li { padding: 2px 8px; border-radius: 6px; border: 2px solid var(--color); }
 #status { color: var(--quiet); font-size: 14px; }
+#upload-note { position: fixed; bottom: 24px; left: 50%; z-index: 3; max-width: calc(100vw - 32px); margin: 0; padding: 10px 16px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-line; }
+#upload-note:empty { display: none; }
+#upload-note.error { color: var(--error); }
 .notice { margin: 12px auto 0; max-width: 760px; padding: 12px 16px; background: var(--notice); border-radius: 8px; }
 .notice p { margin: 0 0 8px; }
 .notice pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }

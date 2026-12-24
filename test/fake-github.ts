@@ -21,8 +21,12 @@ export async function startFakeGitHub(files: Record<string, string>) {
   const commits: { path: string; message: string }[] = [];
   let down = false;
   let beforeRefUpdate: (() => void) | null = null;
+  /** 글이 아닌 파일은 이름표만 store에 두고 내용은 여기 둔다. */
+  const binaries = new Map<string, Buffer>();
+  const bytesOf = (text: string) => binaries.get(text) ?? Buffer.from(text);
   const sha = (text: string) => {
-    const id = createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
+    const bytes = bytesOf(text);
+    const id = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     blobs.set(id, text);
     return id;
   };
@@ -94,12 +98,14 @@ export async function startFakeGitHub(files: Record<string, string>) {
       if (current === undefined) return send(404);
       const etag = `"${sha(current)}"`;
       if (req.headers['if-none-match'] === etag) return send(304);
-      if (req.headers.accept?.includes('raw')) return res.writeHead(200).end(current);
+      if (req.headers.accept?.includes('raw')) return res.writeHead(200).end(bytesOf(current));
       return send(200, { type: 'file', encoding: 'base64', content: Buffer.from(current).toString('base64'), sha: sha(current) }, { etag });
     }
     if (current !== undefined && !input.sha) return send(422);
     if (input.sha && (current === undefined || input.sha !== sha(current))) return send(409);
-    const text = Buffer.from(input.content, 'base64').toString();
+    const bytes = Buffer.from(input.content, 'base64');
+    let text = bytes.toString();
+    if (!Buffer.from(text).equals(bytes)) binaries.set((text = `binary ${binaries.size}`), bytes);
     store.set(path, text);
     advance(path, input.message);
     send(200, { content: { sha: sha(text) } });
@@ -111,6 +117,7 @@ export async function startFakeGitHub(files: Record<string, string>) {
     commits,
     paths: () => [...store.keys()],
     read: (path: string) => store.get(path),
+    bytes: (path: string) => bytesOf(store.get(path)!),
     /** 에이전트나 다른 사람이 저장소에 직접 커밋한 상황. */
     push: (path: string, edit: (text: string) => string) => {
       store.set(path, edit(store.get(path) ?? ''));

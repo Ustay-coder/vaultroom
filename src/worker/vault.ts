@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
-import { isDocPath, isFilePath, isInside, isNewDocPath, pathKey } from '../shared/path.ts';
-import { configOf, GitHubDoc, RemoteError } from './github.ts';
+import { FileIndex } from '../shared/links.ts';
+import { isDocPath, isFilePath, isImage, isInside, isNewDocPath, newImagePath, pathKey } from '../shared/path.ts';
+import { addFile, configOf, GitHubDoc, RemoteError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
 import { SearchIndex } from './search.ts';
@@ -57,6 +58,27 @@ export class Vault extends DurableObject<Env> {
       if (saved === 'stale') throw new Refused('같은 이름의 문서가 이미 있습니다');
       this.#dropAlias(path);
       return { path };
+    });
+  }
+
+  /** 그림을 커밋하고 문서에 쓸 링크를 돌려준다. 똑같은 그림이 이미 있으면 그것을 가리킨다. */
+  addImage(doc: string, name: string, bytes: Uint8Array, editor: string): Promise<Result<{ link: string }>> {
+    return this.#enqueue(async () => {
+      if (!isDocPath(doc) || !this.#isShown(doc)) throw new Refused('이 문서에는 그림을 넣을 수 없습니다');
+      const sha = await blobSha(bytes);
+      for (let round = 0; round < 3; round++) {
+        const { entries } = await this.#tree();
+        const same = entries.find((e) => e.sha === sha && isImage(e.path) && isFilePath(e.path) && this.#isShown(e.path))?.path;
+        const names = new Set(entries.map((e) => pathKey(e.path.slice(e.path.lastIndexOf('/') + 1))));
+        const path = same ?? newImagePath(doc, this.env.ATTACHMENT_FOLDER, name, (file) => names.has(pathKey(file)));
+        if (!path) throw new Refused('PNG, JPG, GIF, WebP, AVIF, SVG, BMP 그림만 넣을 수 있습니다');
+        if (!isFilePath(path) || !this.#isShown(path)) throw new Refused('그림을 넣을 폴더가 웹에 보여 주는 폴더 밖에 있습니다. ATTACHMENT_FOLDER 설정을 확인하세요');
+        if (!same && !(await addFile(configOf(this.env), path, bytes, editor))) continue;
+        const file = path.slice(path.lastIndexOf('/') + 1);
+        const index = new FileIndex([...entries.map((e) => e.path), path]);
+        return { link: `![[${index.find(file, doc) === path ? file : path}]]` };
+      }
+      throw new RemoteError('저장소가 계속 바뀌어 그림을 올리지 못했습니다. 잠시 뒤 다시 해 주세요');
     });
   }
 
@@ -164,6 +186,15 @@ export class Vault extends DurableObject<Env> {
     this.#running = run;
     return run;
   }
+}
+
+/** Git이 파일 내용에 붙이는 이름. */
+async function blobSha(bytes: Uint8Array): Promise<string> {
+  const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
+  const all = new Uint8Array(head.length + bytes.length);
+  all.set(head);
+  all.set(bytes, head.length);
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', all)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function checkFree(tree: Tree, path: string, except?: string) {

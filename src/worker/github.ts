@@ -105,8 +105,21 @@ export class GitHubDoc implements RemoteDoc {
   }
 
   #contents() {
-    return `/repos/${this.config.repo}/contents/${this.path.split('/').map(encodeURIComponent).join('/')}`;
+    return contentsUrl(this.config, this.path);
   }
+}
+
+const contentsUrl = (config: GitHubConfig, path: string) => `/repos/${config.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+
+/** 새 파일을 커밋한다. 그사이 저장소가 바뀌었으면 아무것도 쓰지 않고 false를 돌려준다. */
+export async function addFile(config: GitHubConfig, path: string, bytes: Uint8Array, editor: string): Promise<boolean> {
+  const res = await githubRequest(config, contentsUrl(config, path), {
+    method: 'PUT',
+    body: JSON.stringify({ message: `${path} 추가\n\n편집: ${editor}`, content: encode(bytes), branch: config.branch }),
+  });
+  if (res.status === 409 || res.status === 422) return false;
+  if (!res.ok) throw new RemoteError(`GitHub에 저장하지 못했습니다 (${res.status})`);
+  return true;
 }
 
 export async function githubRequest(config: GitHubConfig, path: string, init: RequestInit = {}): Promise<Response> {

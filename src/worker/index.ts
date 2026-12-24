@@ -1,4 +1,4 @@
-import { folderPrefix, isDocPath, isFilePath, isInside } from '../shared/path.ts';
+import { folderPrefix, isDocPath, isFilePath, isInside, MAX_IMAGE_BYTES } from '../shared/path.ts';
 import { configOf, githubRequest } from './github.ts';
 import { cleanName, finishLogin, startLogin } from './google.ts';
 import { keyMatches, readCookie, SESSION_COOKIE, SESSION_S, signedCookie } from './session.ts';
@@ -18,6 +18,8 @@ export interface Env {
   GITHUB_TOKEN: string;
   /** 웹에 보여 줄 폴더. 비워 두면 저장소 전체. */
   VAULT_FOLDER: string;
+  /** 웹에서 올린 그림을 둘 폴더. './'로 시작하면 문서가 있는 폴더부터 센다. */
+  ATTACHMENT_FOLDER: string;
   /** 구글 로그인을 설정하면 쓰지 않는다. */
   ACCESS_KEY?: string;
   GOOGLE_AUTH_URL: string;
@@ -59,6 +61,7 @@ export default {
     if (url.pathname === '/api/search' && request.method === 'GET') {
       return Response.json(await env.VAULT.getByName(vaultName(env)).search(url.searchParams.get('q') ?? ''));
     }
+    if (url.pathname === '/api/images' && request.method === 'POST') return addImage(request, env, url, name);
     if (url.pathname.startsWith('/api/files/') && request.method === 'GET') return file(env, url);
     if (url.pathname.startsWith('/ws/')) return connect(request, env, url, name);
     return new Response('not found', { status: 404 });
@@ -102,6 +105,16 @@ async function docs(request: Request, env: Env, name: string) {
   else if (request.method === 'POST' && typeof body?.path === 'string') result = await vault.create(body.path, name);
   else if (request.method === 'PATCH' && typeof body?.path === 'string' && typeof body.to === 'string') result = await vault.rename(body.path, body.to, name);
   else return new Response('bad request', { status: 400 });
+  return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
+}
+
+async function addImage(request: Request, env: Env, url: URL, name: string) {
+  const tooBig = () => new Response('10MB까지 올릴 수 있습니다', { status: 413 });
+  if (Number(request.headers.get('content-length')) > MAX_IMAGE_BYTES) return tooBig();
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.length > MAX_IMAGE_BYTES) return tooBig();
+  if (!bytes.length) return new Response('빈 파일입니다', { status: 400 });
+  const result = await env.VAULT.getByName(vaultName(env)).addImage(url.searchParams.get('doc') ?? '', url.searchParams.get('name') ?? '', bytes, name);
   return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
 }
 
