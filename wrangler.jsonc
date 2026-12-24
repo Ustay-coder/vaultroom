@@ -23,6 +23,7 @@
     "GITHUB_API_URL": "https://api.github.com",
     "GITHUB_REPO": "",
     "VAULT_FOLDER": "",
+    "ATTACHMENT_FOLDER": "./attachments",
     "GOOGLE_AUTH_URL": "https://accounts.google.com/o/oauth2/v2/auth",
     "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
     "GITHUB_BRANCH": "main",

@@ -21,6 +21,23 @@ export const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
 export const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 export const titleOf = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
 
+export const MAX_IMAGE_BYTES = 10_000_000;
+
+/**
+ * 문서에 넣을 그림의 경로. 폴더는 옵시디언의 첨부 파일 폴더 설정처럼 './'로 시작하면 문서가 있는 폴더부터 센다.
+ * 이름만으로 그 그림을 가리킬 수 있게, 볼트에 같은 이름이 있으면 번호를 붙인다. 그림이 아니면 null.
+ */
+export function newImagePath(doc: string, folder: string, name: string, taken: (name: string) => boolean): string | null {
+  const [, written, extension] = /^(.*?)(\.[^.]*)$/.exec(name.normalize('NFC')) ?? [];
+  if (written === undefined || !isImage(name)) return null;
+  const clean = written.replace(/[\\/:*?"<>|#^[\]\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80).trim();
+  // 화면을 캡처해 붙여 넣으면 브라우저가 모두 image.png라는 이름을 준다.
+  const base = !clean || /^image$/i.test(clean) ? titleOf(doc) : clean;
+  let file = base + extension!.toLowerCase();
+  for (let n = 2; taken(file); n++) file = `${base} ${n}${extension!.toLowerCase()}`;
+  return (folder.startsWith('.') ? folderOf(doc) + folderPrefix(folder.replace(/^\.\/?/, '')) : folderPrefix(folder)) + file;
+}
+
 /**
  * 사람이 입력한 폴더와 이름으로 새 문서 경로를 만든다.
  * 옵시디언 링크와 윈도우에서 쓸 수 없는 이름은 받지 않는다.

@@ -12,6 +12,7 @@ import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus } from '
 import { findHash, linkTarget } from '../shared/links.ts';
 import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
+import { imageUpload, setupImageButton } from './images.ts';
 import { setupSearch } from './search.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -32,7 +33,7 @@ async function start() {
   // 목록을 못 읽었으면 기본 문서가 없다고 단정하지 않는다.
   if (asked === null && docs.has(defaultDoc) === false) {
     $('#empty').hidden = false;
-    for (const id of ['#rename', '#save']) $(id).hidden = true;
+    for (const id of ['#rename', '#image', '#save']) $(id).hidden = true;
     return;
   }
   open(asked ?? defaultDoc, name, docs, folder);
@@ -132,6 +133,7 @@ function open(path: string, name: string, docs: Docs, folder: string) {
       else if (isDocPath(target.path)) location.href = docUrl(target.path) + (target.hash ? `#${encodeURIComponent(target.hash)}` : '');
       else window.open(fileUrl(target.path), '_blank', 'noopener');
     };
+    const images = { text, path: () => path, refresh: docs.refresh };
     const view = new EditorView({
       parent: $('#editor'),
       doc: text.toString(),
@@ -143,9 +145,11 @@ function open(path: string, name: string, docs: Docs, folder: string) {
         EditorView.contentAttributes.of({ 'aria-label': '문서 내용' }),
         yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }),
         livePreview({ resolve, follow, fileUrl }),
+        imageUpload(images),
         yCollab(text, provider.awareness),
       ],
     });
+    setupImageButton(view, images);
     docs.onChange(() => view.dispatch({ effects: refreshPreview.of(null) }));
     goTo(decodeHash(location.hash.slice(1)));
   });

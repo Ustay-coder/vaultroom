@@ -5,6 +5,8 @@ GITHUB_BRANCH=main
 DEFAULT_DOC=index.md
 # 저장소의 한 폴더만 보여 주려면 폴더 이름을 적습니다. 비우면 전체입니다.
 VAULT_FOLDER=
+# 웹에서 올린 그림을 둘 폴더. ./로 시작하면 문서가 있는 폴더부터, 아니면 볼트 맨 위부터 셉니다.
+ATTACHMENT_FOLDER=./attachments
 
 # 혼자 시험할 때 쓰는 접속 키
 ACCESS_KEY=16자_이상의_공용_접속_키
