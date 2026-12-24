@@ -104,10 +104,10 @@ test('볼트 안쪽 폴더를 점검하면 링크가 깨졌다고 하지 않고 
 });
 
 test('깨진 링크를 원인별로 센다', () => {
-  const { local, write } = vault({ '가.md': '[[안 올림]] [[옛 폴더/나]] [[폴더]] [[폴더/]] [[없음]] ![[없음.png]]', '폴더/나.md': '글' });
+  const { local, write } = vault({ '가.md': '[[안 올림]] [[옛 폴더/나]] [[폴더]] [[폴더/]] [[없음]] ![[없음.png]] [나](/Users/a/나.md) [[id]](/Users/a/[id])', '폴더/나.md': '글' });
   write('안 올림.md', '글');
   const links = checkVault(local).notes.find((section) => section.title === '깨진 링크')!;
-  expect(links.breakdown!.slice(1, 6).map((line) => line.trim()).sort()).toEqual(
-    ['그런 이름의 문서가 없음: 1', '같은 이름의 파일이 다른 폴더에 있음: 1', '이 컴퓨터에는 있지만 Git에 없는 파일: 1', '첨부 파일이 없음: 1', '파일이 아니라 폴더를 가리킴: 2'].sort(),
+  expect(links.breakdown!.slice(1, 7).map((line) => line.trim()).sort()).toEqual(
+    ['그런 이름의 문서가 없음: 1', '같은 이름의 파일이 다른 폴더에 있음: 1', '이 컴퓨터에는 있지만 Git에 없는 파일: 1', '첨부 파일이 없음: 1', '파일이 아니라 폴더를 가리킴: 2', '컴퓨터의 절대 경로로 쓴 링크: 2'].sort(),
   );
 });

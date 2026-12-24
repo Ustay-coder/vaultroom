@@ -118,6 +118,7 @@ export function checkVault(vault: string): Report {
   const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
   const explain = (target: string, source: string) => {
     const name = target.replace(/#.*$/, '').trim();
+    if (/^(?:<?\/(?:Users|home|Volumes|private|tmp)\/|[a-z]:[\\/])/i.test(name)) return '컴퓨터의 절대 경로로 쓴 링크';
     const last = name.slice(name.lastIndexOf('/') + 1);
     if (onDisk.find(name, source)) return '이 컴퓨터에는 있지만 Git에 없는 파일';
     if (name.endsWith('/') || files.some((path) => pathKey(path).startsWith(`${pathKey(name)}/`))) return '파일이 아니라 폴더를 가리킴';
@@ -162,7 +163,7 @@ export function checkVault(vault: string): Report {
   add(notes, '깨진 링크', '가리키는 파일이 저장소에 없습니다. 옵시디언에서도 이미 끊겨 있거나, 파일이 Git에 올라가지 않은 경우입니다.', broken!);
   if (broken!.length) {
     const top = (counts: Map<string, number>, size: number) => [...counts].sort((a, b) => b[1] - a[1]).slice(0, size).map(([key, n]) => `${key}: ${n}`);
-    notes.at(-1)!.breakdown = ['원인', ...top(reasons, 5).map((line) => `  ${line}`), '링크가 있는 폴더 (많은 순)', ...top(sources, 8).map((line) => `  ${line}`)];
+    notes.at(-1)!.breakdown = ['원인', ...top(reasons, 7).map((line) => `  ${line}`), '링크가 있는 폴더 (많은 순)', ...top(sources, 8).map((line) => `  ${line}`)];
   }
   add(notes, 'Git이 무시하는 파일', '.gitignore 때문에 다른 컴퓨터와 웹에는 없습니다.', ignored);
   add(notes, 'Git LFS로 올린 파일', '웹에서 그림 대신 빈칸으로 보입니다.', [...lfs]);
