@@ -1,7 +1,7 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { yamlFrontmatter } from '@codemirror/lang-yaml';
 import { EditorView, basicSetup } from 'codemirror';
-import { keymap } from '@codemirror/view';
+import { keymap, placeholder } from '@codemirror/view';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
@@ -147,6 +147,7 @@ function open(path: string, name: string, docs: Docs, folder: string) {
         basicSetup,
         EditorView.theme({ '.cm-gutters': { display: 'none' }, '.cm-activeLine': { backgroundColor: 'transparent' } }),
         EditorView.lineWrapping,
+        placeholder('여기에 쓰세요'),
         EditorView.contentAttributes.of({ 'aria-label': '문서 내용' }),
         yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }),
         livePreview({ resolve, follow, fileUrl }),
@@ -157,6 +158,8 @@ function open(path: string, name: string, docs: Docs, folder: string) {
     setupImageButton(view, images);
     docs.onChange(() => view.dispatch({ effects: refreshPreview.of(null) }));
     goTo(decodeHash(location.hash.slice(1)));
+    // 빈 문서는 바로 쓸 수 있게 한다. 글이 있는 문서는 읽으러 왔을 수 있어 커서를 두지 않는다.
+    if (!view.state.doc.length && document.activeElement === document.body) view.focus();
   });
 }
 
