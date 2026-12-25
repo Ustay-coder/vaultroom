@@ -96,6 +96,32 @@ test('글과 함께 복사한 그림은 글로 붙여 넣고, 그림이 아니�
   expect(github.paths().length).toBe(before);
 });
 
+test('본문을 누르지 않고 넣은 그림은 문서 끝에, 줄 가운데서 넣은 그림은 그 줄 아래에 둔다', async () => {
+  const path = '회사/제목.md';
+  github.push(path, () => '# 큰 제목\n\n| 칸 |\n| --- |\n| 값 |\n\n본문 글\n마지막');
+  await page.goto(`${app.url}/?doc=${encodeURIComponent(path)}`);
+  await editor().getByText('마지막').waitFor();
+  await pick('끝.png', Buffer.concat([png, Buffer.from('끝')]));
+  await eventually(() => expect(github.read(path)).toBe('# 큰 제목\n\n| 칸 |\n| --- |\n| 값 |\n\n본문 글\n마지막\n![[끝.png]]\n'));
+
+  await editor().getByText('본문 글').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await pick('가운데.png', Buffer.concat([png, Buffer.from('가운데')]));
+  await eventually(() => expect(github.read(path)).toContain('본문 글\n![[가운데.png]]\n\n마지막'));
+
+  await editor().getByText('| 값 |').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await pick('칸.png', Buffer.concat([png, Buffer.from('칸')]));
+  await eventually(() => expect(github.read(path)).toContain('| 값 ![[칸.png]]|\n'));
+
+  await editor().getByText('큰 제목').click();
+  await page.keyboard.press('Home');
+  await pick('위.png', Buffer.concat([png, Buffer.from('위')]));
+  await eventually(() => expect(github.read(path)).toMatch(/^!\[\[위\.png\]\]\n# 큰 제목\n/));
+});
+
 test('그림 경로를 정한다', () => {
   const free = () => false;
   expect(newImagePath('a/글.md', './attachments', '../../나쁜:이름.PNG', free)).toBe('a/attachments/나쁜 이름.png');

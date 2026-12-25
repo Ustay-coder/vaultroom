@@ -37,11 +37,14 @@ export function setupImageButton(view: EditorView, options: Options) {
   const input = $<HTMLInputElement>('#image-file');
   const button = $<HTMLButtonElement>('#image');
   button.disabled = false;
+  // 본문을 누른 적이 없으면 커서는 문서 맨 앞에 있을 뿐, 넣을 자리를 고른 것이 아니다.
+  let placed = view.hasFocus;
+  view.contentDOM.addEventListener('focus', () => (placed = true), { once: true });
   button.onclick = () => input.click();
   input.onchange = () => {
     const files = [...(input.files ?? [])];
     input.value = ''; // 같은 그림을 다시 골라도 알 수 있게 한다.
-    if (files.length) void upload(view, files, view.state.selection.main.head, options);
+    if (files.length) void upload(view, files, placed ? view.state.selection.main.head : view.state.doc.length, options);
   };
 }
 
@@ -71,14 +74,19 @@ async function upload(view: EditorView, files: File[], at: number, { text, path,
   say(problems.join('\n'), problems.length > 0);
 }
 
-/** 줄 끝이면 그림을 따로 한 줄에 두고 커서를 다음 줄로 옮긴다. 커서가 있는 줄에서는 그림 대신 원문이 보이기 때문이다. */
+/**
+ * 제목이나 표 같은 줄의 모양이 깨지지 않게 그림을 따로 한 줄에 둔다. 줄 맨 앞이면 그 줄 위에, 아니면 아래에 넣는다. 표의 칸 안에서는 줄을 나누지 않는다.
+ * 커서는 그림 다음 줄로 옮긴다. 커서가 있는 줄에서는 그림 대신 원문이 보이기 때문이다.
+ */
 function insert(view: EditorView, link: string, at: number) {
   const { doc, selection } = view.state;
   const line = doc.lineAt(at);
-  const ends = at === line.to;
-  const all = (ends && line.text.trim() ? '\n' : '') + link + (ends ? '\n' : '');
+  const above = at === line.from || !line.text.trim();
+  const inCell = at > line.from && at < line.to && line.text.trimStart().startsWith('|');
+  const from = above || inCell ? at : line.to;
+  const all = inCell ? link.replaceAll('\n', ' ') : `${above ? '' : '\n'}${link}\n`;
   const stayed = selection.main.empty && (selection.main.head === at || !view.hasFocus);
-  view.dispatch({ changes: { from: at, insert: all }, ...(stayed ? { selection: { anchor: at + all.length } } : {}), scrollIntoView: stayed });
+  view.dispatch({ changes: { from, insert: all }, ...(stayed ? { selection: { anchor: from + all.length } } : {}), scrollIntoView: stayed });
 }
 
 /** 문서 맨 앞의 속성(YAML)은 반드시 첫 줄부터 시작해야 해서 그 앞이나 안에 넣지 않는다. */
