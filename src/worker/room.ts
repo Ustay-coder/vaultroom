@@ -34,6 +34,8 @@ export type AgentWrite = { ok: true; saved: boolean; message: string } | { ok: f
 
 interface Connection {
   name: string;
+  /** 구글로 들어온 사람만 있다. */
+  email: string;
   /** 이 연결의 커서와 이름. 새로 들어온 사람에게 바로 보여 주고, 연결이 끊기면 지우는 데 쓴다. */
   cursors: Record<string, Cursor>;
 }
@@ -95,7 +97,8 @@ export class DocRoom extends DurableObject<Env> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     const name = decodeURIComponent(request.headers.get('x-vaultroom-user') ?? '');
-    server.serializeAttachment({ name, cursors: {} } satisfies Connection);
+    const email = decodeURIComponent(request.headers.get('x-vaultroom-email') ?? '');
+    server.serializeAttachment({ name, email, cursors: {} } satisfies Connection);
     server.send(message(MESSAGE_SYNC, (e) => syncProtocol.writeSyncStep1(e, this.#doc)));
     server.send(this.#statusMessage());
     const present = this.ctx.getWebSockets().flatMap((ws) => Object.entries(cursorsOf(ws)));
@@ -163,6 +166,15 @@ export class DocRoom extends DurableObject<Env> {
     if (this.#loaded) await this.#enqueue(false).catch(() => {});
   }
 
+  /** 이제 들어올 수 없는 사람의 화면을 끊는다. 그때까지 쓴 글은 남는다. */
+  disconnect(email: string) {
+    for (const ws of this.ctx.getWebSockets()) {
+      if ((ws.deserializeAttachment() as Connection).email !== email) continue;
+      this.#dropAwareness(ws);
+      ws.close(4403, 'removed');
+    }
+  }
+
   /** 저장소에서 파일이 옮겨졌다. 접속과 입력 중인 내용은 그대로 두고 저장할 곳만 바꾼다. */
   async moveTo(path: string) {
     if (!this.#loaded) return;
@@ -187,6 +199,8 @@ export class DocRoom extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
+    // 끊기로 한 연결에 이미 와 있던 입력은 받지 않는다.
+    if (ws.readyState !== WebSocket.OPEN) return;
     if (typeof data === 'string') return ws.close(1003, 'binary only');
     try {
       const decoder = decoding.createDecoder(new Uint8Array(data));

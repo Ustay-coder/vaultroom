@@ -1,5 +1,6 @@
 import type { Env } from './index.ts';
-import { readCookie, SESSION_COOKIE, SESSION_S, signedCookie } from './session.ts';
+import { roleOf, type Account } from './members.ts';
+import { readCookie, sessionCookie, signedCookie } from './session.ts';
 
 /*
  * 구글 계정 로그인(OpenID Connect 인증 코드 방식).
@@ -91,23 +92,14 @@ export async function finishLogin(request: Request, env: Env, url: URL): Promise
   if (!ISSUERS.includes(claims.iss ?? '') || claims.aud !== env.GOOGLE_CLIENT_ID || claims.nonce !== flow.nonce || !claims.exp || claims.exp * 1000 < Date.now()) {
     return fail('google');
   }
-  if (!claims.email || !claims.email_verified || !isAllowed(env, claims.email.toLowerCase(), claims.hd?.toLowerCase())) return fail('account');
+  if (!claims.email || !claims.email_verified) return fail('account');
+  const account: Account = { email: claims.email.toLowerCase(), ...(claims.hd ? { hd: claims.hd.toLowerCase() } : {}) };
+  if (!(await roleOf(env, account))) return fail('account');
 
-  const name = cleanName(claims.name ?? '') || claims.email.split('@')[0]!;
+  const name = cleanName(claims.name ?? '') || account.email.split('@')[0]!;
   const response = redirect(flow.next, clear);
-  response.headers.append('Set-Cookie', await signedCookie(SESSION_COOKIE, name, { ...options(env, url), seconds: SESSION_S }));
+  response.headers.append('Set-Cookie', await sessionCookie({ name, ...account }, options(env, url)));
   return response;
-}
-
-/**
- * 이메일 주소의 끝부분은 회사가 관리하는 계정이라는 증거가 아니므로 도메인은 hd로만 확인한다.
- * 이메일은 구글이 주인을 보증하는 주소(Gmail이거나 hd가 있는 계정)일 때만 믿는다.
- * https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
- */
-function isAllowed(env: Env, email: string, hd: string | undefined): boolean {
-  if (hd && hd === env.GOOGLE_DOMAIN?.trim().toLowerCase()) return true;
-  const emails = (env.GOOGLE_EMAILS ?? '').toLowerCase().split(',').map((item) => item.trim());
-  return emails.includes(email) && (email.endsWith('@gmail.com') || Boolean(hd));
 }
 
 export const cleanName = (name: string) => name.replace(/\p{Cc}/gu, ' ').trim().slice(0, 40);

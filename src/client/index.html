@@ -37,6 +37,7 @@
         <p id="list-note" role="status"></p>
         <div id="tree"></div>
         <button id="agents" type="button">에이전트 연결</button>
+        <button id="members" type="button" hidden>구성원 관리</button>
         <button id="logout" type="button">로그아웃</button>
       </nav>
       <div id="content">
@@ -94,6 +95,20 @@
         <pre id="agent-setup" tabindex="0" aria-label="연결 방법"></pre>
       </section>
       <div class="actions"><button id="agents-close" type="button">닫기</button></div>
+    </dialog>
+    <dialog id="members-dialog" aria-labelledby="members-title">
+      <h2 id="members-title">구성원 관리</h2>
+      <p>여기 있는 사람은 구글 계정으로 들어와 모든 문서를 보고, 고치고, 지울 수 있습니다. 빼면 바로 들어올 수 없습니다.</p>
+      <p id="members-domain"></p>
+      <ul id="members-list" aria-label="들어올 수 있는 사람"></ul>
+      <form id="members-form">
+        <label>구글 계정 이메일 <input id="member-email" name="email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="예: 이름@gmail.com" aria-describedby="members-help" required /></label>
+        <button>추가</button>
+      </form>
+      <p id="members-help">Gmail이나, 회사와 학교에서 받은 구글 계정(Google Workspace)만 들어올 수 있습니다.</p>
+      <p id="members-error" role="alert"></p>
+      <p id="members-note" role="status"></p>
+      <div class="actions"><button id="members-close" type="button">닫기</button></div>
     </dialog>
     <dialog id="search-dialog" aria-label="문서 검색">
       <input id="search-input" type="search" aria-label="검색어" placeholder="문서 이름이나 내용" autocomplete="off" maxlength="200" />

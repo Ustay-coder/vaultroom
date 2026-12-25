@@ -143,3 +143,70 @@ test('정한 폴더 밖의 문서는 보이지도 열리지도 않는다', async
   await list.getByRole('link', { name: '회고' }).waitFor();
   expect(github.read('회사/전략/회고.md')).toBe('');
 });
+
+const admin = { email: 'guest@gmail.com', name: '관리자' };
+const hana = { email: 'hana@gmail.com', name: '하나' };
+const refused = '허용된 구글 계정으로만 들어올 수 있습니다';
+
+test('관리자가 추가한 사람은 바로 들어오고, 빼면 열어 둔 화면과 에이전트 토큰까지 끊긴다', async () => {
+  await (await signIn(hana)).getByText(refused).waitFor();
+
+  const boss = await signIn(admin);
+  await boss.getByRole('button', { name: '구성원 관리' }).click();
+  const dialog = boss.getByRole('dialog', { name: '구성원 관리' });
+  const list = dialog.getByRole('list', { name: '들어올 수 있는 사람' });
+  await list.getByText('guest@gmail.com').waitFor();
+  await dialog.getByText('@team.example 회사 계정은').waitFor();
+  await dialog.getByLabel('구글 계정 이메일').fill('Hana@Gmail.com');
+  await dialog.getByRole('button', { name: '추가' }).click();
+  await list.getByText('hana@gmail.com').waitFor();
+  await dialog.getByText('초대 메일은 가지 않으니').waitFor();
+  if (process.env['SCREENSHOT']) await boss.screenshot({ path: process.env['SCREENSHOT'].replace('.png', '-members.png') });
+
+  const page = await signIn(hana);
+  await page.getByLabel('문서 내용').waitFor();
+  expect(await page.getByRole('button', { name: '구성원 관리' }).isVisible()).toBe(false);
+  await boss.locator('#people').getByText('하나').waitFor();
+  const { token } = (await (await page.request.post(`${app.url}/api/tokens`, { data: { name: '하나봇' } })).json()) as { token: string };
+  const mcp = () => fetch(`${app.url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }).then((res) => res.status);
+  expect(await mcp()).not.toBe(401);
+
+  await list.getByRole('button', { name: 'hana@gmail.com 빼기' }).click();
+  await list.getByRole('button', { name: 'hana@gmail.com 정말 빼기' }).click();
+  await dialog.getByText('hana@gmail.com 계정을 뺐습니다').waitFor();
+  expect(await list.getByText('hana@gmail.com').count()).toBe(0);
+  await page.getByText('연결 중입니다').waitFor();
+  await boss.locator('#people').getByText('하나').waitFor({ state: 'detached' });
+  expect((await page.request.get(`${app.url}/api/docs`)).status()).toBe(401);
+  expect(await mcp()).toBe(401);
+  // 다시 이어지려는 화면에서 쓴 글은 들어오지 않는다.
+  await page.getByLabel('문서 내용').click();
+  await page.keyboard.type('몰래');
+  await page.waitForTimeout(1500);
+  expect(await boss.getByLabel('문서 내용').textContent()).not.toContain('몰래');
+  await page.reload();
+  await page.getByRole('link', { name: '구글 계정으로 들어가기' }).waitFor();
+  await (await signIn(hana)).getByText(refused).waitFor();
+});
+
+test('관리자가 아니면 구성원을 보거나 바꿀 수 없고, 잘못된 주소는 추가되지 않는다', async () => {
+  const url = `${app.url}/api/members`;
+  expect((await fetch(url)).status).toBe(401);
+  const { request: company } = await signIn(member);
+  expect((await company.get(url)).status()).toBe(403);
+  expect((await company.post(url, { data: { email: 'x@gmail.com' } })).status()).toBe(403);
+  expect((await company.delete(url, { data: { email: 'x@gmail.com' } })).status()).toBe(403);
+
+  const { request: boss } = await signIn(admin);
+  const add = (email: string) => boss.post(url, { data: { email } }).then((res) => res.status());
+  expect(await add('주소 아님')).toBe(400);
+  expect(await add('a@gmail.com,b@gmail.com')).toBe(400);
+  expect(await add('GUEST@gmail.com')).toBe(409);
+  expect(await add('jian@team.example')).toBe(409);
+  // 구글이 주인을 보증하지 않는 주소는 추가해도 들어올 수 없다.
+  expect(await add('someone@naver.example')).toBe(200);
+  await (await signIn({ email: 'someone@naver.example', name: '누구' })).getByText(refused).waitFor();
+  // 설정에 적은 관리자는 뺄 수 없다.
+  await boss.delete(url, { data: { email: 'guest@gmail.com' } });
+  expect((await boss.get(url)).status()).toBe(200);
+});

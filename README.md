@@ -49,9 +49,19 @@ npm run dev
 2. **웹 애플리케이션** 클라이언트를 만들고, 승인된 리디렉션 URI에 `http://localhost:8787/api/auth/callback`을 넣습니다. 배포한 뒤에는 그 주소의 `/api/auth/callback`도 추가합니다.
 3. `.dev.vars`에 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_DOMAIN`, `SESSION_SECRET`을 채웁니다.
 
-회사 도메인이 없으면 대상을 **외부**로 정하고 **테스트 사용자**에 들어올 사람을 추가합니다. 그리고 `GOOGLE_DOMAIN` 대신 `GOOGLE_EMAILS`에 허용할 Gmail 주소를 쉼표로 나눠 적습니다.
+회사 도메인이 없으면 대상을 **외부**로 정하고, `GOOGLE_DOMAIN` 대신 `GOOGLE_EMAILS`에 관리자의 Gmail 주소를 쉼표로 나눠 적습니다. 이 앱은 이름과 이메일만 요청하므로 구글의 **테스트 사용자**에 사람을 하나씩 등록하지 않아도 됩니다([구글 안내](https://support.google.com/cloud/answer/15549945)).
 
-`GOOGLE_DOMAIN`의 Google Workspace가 관리하는 계정과 `GOOGLE_EMAILS`에 적은 계정만 들어올 수 있습니다. 구글 로그인을 켜면 접속 키로는 들어올 수 없습니다. 로그인은 7일 동안 유지되므로, 회사 계정을 막아도 그 전에 로그인한 화면은 최대 7일 동안 쓸 수 있습니다. 바로 막으려면 `SESSION_SECRET`을 바꾸고 다시 배포합니다.
+구글 로그인을 켜면 접속 키로는 들어올 수 없습니다. 들어올 수 있는 사람은 셋입니다.
+
+| 누구 | 정하는 곳 | 구성원 관리 |
+| --- | --- | --- |
+| 관리자 | `GOOGLE_EMAILS` | 할 수 있음 |
+| 회사 계정 | `GOOGLE_DOMAIN`의 Google Workspace가 관리하는 계정 모두 | 할 수 없음 |
+| 추가한 구성원 | 사이트의 **구성원 관리** | 할 수 없음 |
+
+관리자는 왼쪽 아래 **구성원 관리**에서 다시 배포하지 않고 사람을 추가하고 뺍니다. 빼면 열어 둔 화면이 바로 끊기고, 그 사람이 만든 에이전트 토큰도 없어집니다. 관리자를 바꾸려면 `GOOGLE_EMAILS`를 고치고 다시 배포합니다.
+
+로그인은 7일 동안 유지되므로, 회사에서 Workspace 계정을 막아도 그 전에 로그인한 화면은 최대 7일 동안 쓸 수 있습니다. 바로 막으려면 `SESSION_SECRET`을 바꾸고 다시 배포합니다.
 
 ## 에이전트 연결하기
 
@@ -83,7 +93,7 @@ Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지�
 3. `npm run deploy`를 실행합니다. 끝나면 `https://vaultroom.계정이름.workers.dev` 꼴의 주소가 나옵니다.
 4. 구글 클라이언트의 승인된 리디렉션 URI에 `그 주소/api/auth/callback`을 추가합니다.
 
-설정을 바꾸거나 새 버전을 받으면 `npm run deploy`를 다시 실행합니다. 내리려면 `npx wrangler delete`를 실행합니다. 이때 Cloudflare에 있던 편집 상태와 에이전트 토큰은 지워지고, GitHub의 문서는 그대로 남습니다.
+설정을 바꾸거나 새 버전을 받으면 `npm run deploy`를 다시 실행합니다. 내리려면 `npx wrangler delete`를 실행합니다. 이때 Cloudflare에 있던 편집 상태, 에이전트 토큰, 추가한 구성원은 지워지고, GitHub의 문서는 그대로 남습니다.
 
 ## 옵시디언 볼트 옮기기
 
@@ -108,6 +118,7 @@ push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문�
 | `src/worker/mcp.ts` | 에이전트가 쓰는 MCP 서버입니다. 사람과 같은 편집 서버를 거쳐 문서를 고칩니다. |
 | `src/worker/search.ts` | 문서 내용을 Durable Object의 SQLite에 두고 검색합니다. 바뀐 문서만 다시 읽습니다. |
 | `src/worker/google.ts` | 구글 계정 로그인을 처리합니다. |
+| `src/worker/members.ts` | 들어올 수 있는 사람을 정합니다. 요청마다 확인합니다. |
 | `src/shared/links.ts` | 링크가 가리키는 파일을 찾고, 이름이 바뀌면 링크를 고칩니다. |
 | `src/shared/merge.ts` | 저장소에서 바뀐 자리만 찾아 편집 중인 문서에 넣습니다. |
 

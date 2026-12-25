@@ -13,6 +13,7 @@ import { findHash, linkTarget } from '../shared/links.ts';
 import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
 import { setupAgents } from './agents.ts';
+import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
 import { setupSearch } from './search.ts';
 
@@ -23,13 +24,14 @@ async function start() {
   const res = await fetch('/api/session');
   if (res.status === 401) return showLogin(((await res.json()) as { login: string }).login);
   if (!res.ok) return void (document.body.textContent = await res.text());
-  const { name, defaultDoc, folder } = (await res.json()) as { name: string; defaultDoc: string; folder: string };
+  const { name, admin, defaultDoc, folder } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string };
   $('#app').hidden = false;
   $('#logout').onclick = async () => {
     if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload();
   };
   setupSearch(folder);
   setupAgents();
+  if (admin) setupMembers();
   const docs = await showDocs(folder);
   const asked = new URLSearchParams(location.search).get('doc');
   // 목록을 못 읽었으면 기본 문서가 없다고 단정하지 않는다.

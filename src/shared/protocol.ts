@@ -32,6 +32,21 @@ export interface RoomStatus {
 
 export type Command = 'save' | 'restore' | 'dismiss-conflict';
 
+/** 사이트에서 추가한 구성원. */
+export interface Member {
+  email: string;
+  addedBy: string;
+  createdAt: number;
+}
+
+export interface MemberList {
+  /** 설정 파일에 적은 사람. 사이트에서 뺄 수 없다. */
+  admins: string[];
+  /** 모두 들어올 수 있는 회사 도메인. 없으면 ''. */
+  domain: string;
+  members: Member[];
+}
+
 /** 에이전트 접속 토큰의 정보. 토큰 자체는 들어 있지 않다. */
 export interface AgentToken {
   id: string;

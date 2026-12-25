@@ -24,7 +24,7 @@ button { cursor: pointer; }
 #key-login { display: grid; gap: 16px; }
 #login button, .button { background: var(--accent); color: var(--page); border-color: transparent; }
 .button { display: block; padding: 10px 12px; border-radius: 6px; text-align: center; text-decoration: none; }
-#agents, #logout { display: block; padding: 4px 8px; border: 0; color: var(--quiet); font-size: 13px; }
+#agents, #members, #logout { display: block; padding: 4px 8px; border: 0; color: var(--quiet); font-size: 13px; }
 #agents { margin-top: 20px; }
 header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
 #title { margin-right: auto; overflow-wrap: anywhere; }
@@ -62,16 +62,19 @@ dialog h2 { margin: 0; font-size: 20px; }
 dialog label { display: grid; gap: 6px; }
 dialog p { margin: 0; font-size: 14px; color: var(--quiet); }
 #name-error, #delete-error, #login-error { color: var(--error); }
-#agents-dialog { width: min(640px, calc(100vw - 32px)); }
-#agents-dialog[open] { display: grid; gap: 16px; }
-#agents-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-#agents-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#agents-list button { flex: none; font-size: 14px; padding: 4px 10px; }
-#agents-list [data-sure] { color: var(--error); }
-#agents-list:empty { display: none; }
-#agents-form { grid-template-columns: 1fr auto; align-items: end; }
-#agents-error { color: var(--error); }
-#agents-error:empty { display: none; }
+#agents-dialog, #members-dialog { width: min(640px, calc(100vw - 32px)); }
+#agents-dialog[open], #members-dialog[open] { display: grid; gap: 16px; }
+#agents-list, #members-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+#agents-list li, #members-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#agents-list button, #members-list button { flex: none; font-size: 14px; padding: 4px 10px; }
+#agents-list [data-sure], #members-list [data-sure] { color: var(--error); }
+#agents-list:empty, #members-list:empty { display: none; }
+#agents-form, #members-form { grid-template-columns: 1fr auto; align-items: end; }
+#agents-error, #members-error { color: var(--error); }
+#agents-error:empty, #members-error:empty { display: none; }
+#members-note:empty, #members-domain:empty { display: none; }
+#members-list span { min-width: 0; overflow-wrap: anywhere; }
+#members-list small { display: block; color: var(--quiet); }
 #agent-token { display: grid; gap: 8px; min-width: 0; }
 #agent-setup { margin: 0; padding: 12px; overflow-x: auto; border-radius: 6px; background: var(--hover); font-size: 13px; line-height: 1.6; }
 #search-dialog { width: min(640px, calc(100vw - 32px)); margin-top: 10vh; padding: 16px; }
