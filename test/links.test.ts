@@ -62,6 +62,7 @@ test('새 문서 이름은 한글과 띄어쓰기를 그대로 쓰고 링크를 
   expect(newDocPath('', '회의'.normalize('NFD'))).toEqual({ path: '회의.md' });
   for (const name of ['', '.숨김', 'a#b', 'a|b', 'a/../b', 'a[b', 'a:b', '끝.']) expect(newDocPath('', name)).toHaveProperty('error');
   expect(newDocPath('../밖', '글')).toHaveProperty('error');
+  expect(newDocPath('보고', '3/4분기')).toEqual({ error: expect.stringContaining('/를 쓸 수 없습니다') });
 });
 
 test('링크가 여는 곳을 찾고, 없는 문서는 새로 만들 자리를 알려 준다', () => {
