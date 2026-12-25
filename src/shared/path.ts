@@ -46,6 +46,8 @@ export function newDocPath(folder: string, name: string): { path: string } | { e
   const parts = folder.split('/').map((part) => part.trim()).filter(Boolean);
   const title = name.trim().replace(/\.md$/i, '').trim();
   if (!title) return { error: '이름을 입력하세요' };
+  // '3/4분기' 같은 이름이 말없이 폴더로 나뉘지 않게 한다.
+  if (title.includes('/')) return { error: '이름에는 /를 쓸 수 없습니다. 폴더를 정하려면 아래 칸에 적어 주세요.' };
   const path = [...parts, `${title}.md`].join('/').normalize('NFC');
   return isNewDocPath(path) ? { path } : { error: '이름에 / \\ : * ? " < > | # ^ [ ] 를 쓰거나 점으로 시작하고 끝낼 수 없습니다' };
 }
