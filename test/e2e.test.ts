@@ -222,6 +222,25 @@ test('원문 기호를 숨겨 보여 주고 체크 상자를 눌러 고칠 수 �
   if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'] });
 });
 
+test('링크로 끝나는 줄의 오른쪽을 누르고 이어 써도 링크가 깨지지 않는다', async () => {
+  const path = '링크 끝.md';
+  github.push(path, () => '- [[홈]]\n- [안내](안내/시작.md)\n- [[채용|여기]]\n\n끝\n');
+  const page = await join('지안', path);
+  const pressRightOf = async (name: string) => {
+    await editor(page).getByText('끝', { exact: true }).click();
+    const line = (await editor(page).locator('.cm-line', { hasText: name }).boundingBox())!;
+    await page.mouse.click(line.x + line.width - 20, line.y + line.height / 2);
+  };
+  await pressRightOf('홈');
+  await page.keyboard.type(' 뒤에 쓴 글');
+  await pressRightOf('안내');
+  await page.keyboard.type(' 덧붙임');
+  await pressRightOf('여기');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('새 줄');
+  await eventually(() => expect(github.read(path)).toBe('- [[홈]] 뒤에 쓴 글\n- [안내](안내/시작.md) 덧붙임\n- [[채용|여기]]\n- 새 줄\n\n끝\n'));
+});
+
 const rename = async (page: Page, name: string, folder?: string) => {
   await page.getByRole('button', { name: '이름 바꾸기', exact: true }).click();
   await page.getByLabel('문서 이름').fill(name);

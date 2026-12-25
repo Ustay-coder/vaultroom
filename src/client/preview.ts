@@ -1,5 +1,5 @@
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
-import { StateEffect, type Extension, type Range } from '@codemirror/state';
+import { EditorState, StateEffect, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import type { LinkTarget } from '../shared/links.ts';
@@ -14,6 +14,8 @@ const HIDDEN_MARKS = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'Striket
 const WIKILINK = /!?\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\](?!\((?:\.{0,2}\/|[a-z][a-z\d+.-]*:))/g;
 
 const hide = Decoration.replace({});
+/** 링크 글자 뒤에서 숨긴 닫는 기호. */
+const hideEnd = Decoration.replace({ closing: true });
 
 export interface Link {
   /** [[위키 링크]]면 true, [글](주소)면 false. */
@@ -132,7 +134,7 @@ function decorate(view: EditorView, actions: LinkActions): DecorationSet {
           }
           if (open.to < close.from) {
             found.push(linkMark(link).range(open.to, close.from));
-            if (!isActive(node.from)) found.push(hide.range(open.from, open.to), hide.range(close.from, node.to));
+            if (!isActive(node.from)) found.push(hide.range(open.from, open.to), hideEnd.range(close.from, node.to));
           }
         }
         if (isActive(node.from)) return;
@@ -162,7 +164,7 @@ function decorate(view: EditorView, actions: LinkActions): DecorationSet {
       const labelStart = alias ? end - 2 - match[2]!.length : target;
       const labelEnd = alias ? end - 2 : target + link.target.length;
       found.push(linkMark(link).range(labelStart, labelEnd));
-      if (!isActive(start)) found.push(hide.range(start, labelStart), hide.range(labelEnd, end));
+      if (!isActive(start)) found.push(hide.range(start, labelStart), hideEnd.range(labelEnd, end));
     }
   }
   return Decoration.set(found, true);
@@ -187,45 +189,65 @@ function linkAt(event: MouseEvent, view: EditorView): Link | null {
 
 const heading = (fontSize: string) => ({ fontSize, fontWeight: '700', lineHeight: '1.4' });
 
-export const livePreview = (actions: LinkActions): Extension => [
-  EditorView.domEventHandlers({
-    // 누를 때 커서가 옮겨 가면 기호가 나타나 링크가 밀린다. 그래서 누르는 순간에 연다.
-    mousedown(event, view) {
-      const link = linkAt(event, view);
-      if (!link) return false;
-      event.preventDefault();
-      actions.follow(link);
-      return true;
-    },
-  }),
-  ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      constructor(view: EditorView) {
-        this.decorations = decorate(view, actions);
-      }
-      update(update: ViewUpdate) {
-        const parsed = syntaxTree(update.startState) !== syntaxTree(update.state);
-        const refreshed = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshPreview)));
-        if (refreshed || update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged || parsed) {
-          this.decorations = decorate(update.view, actions);
+/**
+ * 숨긴 닫는 기호 바로 앞을 누르면 커서를 기호 뒤에 둔다.
+ * 링크로 끝나는 줄의 오른쪽을 누르고 이어 쓴 글이 링크 안으로 들어가지 않게 한다.
+ */
+const cursorAfterLink = (shown: () => DecorationSet) =>
+  EditorState.transactionFilter.of((tr) => {
+    if (!tr.selection || tr.docChanged || !tr.isUserEvent('select.pointer')) return tr;
+    const { ranges, main } = tr.selection;
+    if (ranges.length > 1 || !main.empty) return tr;
+    let after = -1;
+    shown().between(main.head, main.head, (from, to, { spec }) => {
+      if (from === main.head && spec.closing) after = to;
+    });
+    return after < 0 ? tr : [tr, { selection: { anchor: after }, sequential: true }];
+  });
+
+export function livePreview(actions: LinkActions): Extension {
+  let shown = Decoration.none;
+  return [
+    cursorAfterLink(() => shown),
+    EditorView.domEventHandlers({
+      // 누를 때 커서가 옮겨 가면 기호가 나타나 링크가 밀린다. 그래서 누르는 순간에 연다.
+      mousedown(event, view) {
+        const link = linkAt(event, view);
+        if (!link) return false;
+        event.preventDefault();
+        actions.follow(link);
+        return true;
+      },
+    }),
+    ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet;
+        constructor(view: EditorView) {
+          this.decorations = shown = decorate(view, actions);
         }
-      }
-    },
-    { decorations: (plugin) => plugin.decorations },
-  ),
-  syntaxHighlighting(
-    HighlightStyle.define([
-      { tag: tags.heading1, ...heading('1.8em') },
-      { tag: tags.heading2, ...heading('1.45em') },
-      { tag: tags.heading3, ...heading('1.2em') },
-      { tag: tags.heading, fontWeight: '700' },
-      { tag: tags.strong, fontWeight: '700' },
-      { tag: tags.emphasis, fontStyle: 'italic' },
-      { tag: tags.strikethrough, textDecoration: 'line-through' },
-      { tag: tags.monospace, fontFamily: 'ui-monospace, monospace', fontSize: '0.92em' },
-      { tag: [tags.link, tags.url], color: 'var(--accent)' },
-      { tag: [tags.processingInstruction, tags.quote], color: 'var(--quiet)' },
-    ]),
-  ),
-];
+        update(update: ViewUpdate) {
+          const parsed = syntaxTree(update.startState) !== syntaxTree(update.state);
+          const refreshed = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshPreview)));
+          if (refreshed || update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged || parsed) {
+            this.decorations = shown = decorate(update.view, actions);
+          }
+        }
+      },
+      { decorations: (plugin) => plugin.decorations },
+    ),
+    syntaxHighlighting(
+      HighlightStyle.define([
+        { tag: tags.heading1, ...heading('1.8em') },
+        { tag: tags.heading2, ...heading('1.45em') },
+        { tag: tags.heading3, ...heading('1.2em') },
+        { tag: tags.heading, fontWeight: '700' },
+        { tag: tags.strong, fontWeight: '700' },
+        { tag: tags.emphasis, fontStyle: 'italic' },
+        { tag: tags.strikethrough, textDecoration: 'line-through' },
+        { tag: tags.monospace, fontFamily: 'ui-monospace, monospace', fontSize: '0.92em' },
+        { tag: [tags.link, tags.url], color: 'var(--accent)' },
+        { tag: [tags.processingInstruction, tags.quote], color: 'var(--quiet)' },
+      ]),
+    ),
+  ];
+}
