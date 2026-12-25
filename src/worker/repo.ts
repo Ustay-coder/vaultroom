@@ -1,5 +1,5 @@
-import { FileIndex, rewriteLinks } from '../shared/links.ts';
-import { decodeBase64, githubRequest, RemoteError, type GitHubConfig } from './github.ts';
+import { FileIndex, movedPath, rewriteLinks, type Move } from '../shared/links.ts';
+import { blobSha, decodeBase64, githubRequest, RemoteError, type GitHubConfig } from './github.ts';
 
 export interface Entry {
   path: string;
@@ -10,7 +10,10 @@ export interface Entry {
 
 export interface Tree {
   commit: string;
+  /** 숨김 파일과 숨김 폴더는 뺀다. */
   entries: Entry[];
+  /** 폴더를 옮길 때 함께 옮길 숨김 파일. */
+  hidden: Entry[];
 }
 
 /** 한 번에 읽는 문서 수. 많으면 GitHub가 응답을 만들다 시간을 넘긴다. */
@@ -33,30 +36,32 @@ export class GitHubRepo {
     if (this.#tree?.commit === commit) return this.#tree;
     const body = await this.#json<{ truncated: boolean; tree: Entry[] }>('파일 목록을 읽지', `/git/trees/${commit}?recursive=1`);
     if (body.truncated) throw new RemoteError('저장소에 파일이 너무 많아 목록을 만들 수 없습니다');
-    return (this.#tree = { commit, entries: body.tree.filter((e) => e.type === 'blob' && isVisible(e.path)) });
+    const files = body.tree.filter((e) => e.type === 'blob');
+    return (this.#tree = { commit, entries: files.filter((e) => isVisible(e.path)), hidden: files.filter((e) => !isVisible(e.path)) });
   }
 
   /**
    * 파일 이동과 링크 수정을 커밋 하나로 올린다. 그사이 다른 커밋이 생기면 처음부터 다시 계산한다.
-   * 고친 문서의 수를 돌려준다. check는 최신 목록으로 이동해도 되는지 확인하고, 안 되면 예외를 던진다.
+   * 옮기지 않은 문서 가운데 링크를 고친 수를 돌려준다. check는 최신 목록으로 이동해도 되는지 확인하고, 안 되면 예외를 던진다.
    */
-  async rename(from: string, to: string, editor: string, check: (tree: Tree) => void, beforePublish: () => void): Promise<number> {
+  async rename(move: Move, editor: string, check: (tree: Tree) => void, beforePublish: () => void): Promise<number> {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const tree = await this.tree();
       check(tree);
-      const file = tree.entries.find((e) => e.path === from)!;
-      const edited = await this.#relink(tree, from, to);
-      const own = edited.get(from);
-      edited.delete(from);
-      const changes = [
-        { path: from, mode: file.mode, type: 'blob', sha: null },
-        { path: to, mode: file.mode, type: 'blob', ...(own === undefined ? { sha: file.sha } : { content: own }) },
-        ...[...edited].map(([path, content]) => ({ path, mode: tree.entries.find((e) => e.path === path)!.mode, type: 'blob', content })),
-      ];
-      const links = edited.size ? `링크를 고친 문서: ${edited.size}개\n` : '';
-      const commit = await this.#commit('이름을 바꾸지', tree, changes, `${from} 이름을 ${to}로 변경\n\n${links}편집: ${editor}`);
+      const edited = await this.#relink(tree, move);
+      const changes: object[] = [];
+      let relinked = 0;
+      for (const { path, mode, sha } of [...tree.entries, ...tree.hidden]) {
+        const to = movedPath(path, move);
+        const content = edited.get(path);
+        if (to !== path) changes.push({ path, mode, type: 'blob', sha: null });
+        else if (content !== undefined) relinked++;
+        if (to !== path || content !== undefined) changes.push({ path: to, mode, type: 'blob', ...(content === undefined ? { sha } : { content }) });
+      }
+      const links = relinked ? `링크를 고친 문서: ${relinked}개\n` : '';
+      const commit = await this.#commit('이름을 바꾸지', tree, changes, `${move.from} ${move.folder ? '폴더 ' : ''}이름을 ${move.to}로 변경\n\n${links}편집: ${editor}`);
       beforePublish();
-      if (await this.#publish(commit)) return edited.size;
+      if (await this.#publish(commit)) return relinked;
     }
     throw new RemoteError('저장소가 계속 바뀌어 이름을 바꾸지 못했습니다. 잠시 뒤 다시 해 주세요');
   }
@@ -73,11 +78,11 @@ export class GitHubRepo {
   }
 
   /** 이름을 바꾸면 내용이 달라지는 문서와 그 새 내용. */
-  async #relink(tree: Tree, from: string, to: string): Promise<Map<string, string>> {
+  async #relink(tree: Tree, move: Move): Promise<Map<string, string>> {
     const paths = tree.entries.map((e) => e.path);
     const before = new FileIndex(paths);
-    const after = new FileIndex(paths.map((p) => (p === from ? to : p)));
-    const rewrite = (path: string, text: string) => rewriteLinks(text, path, { from, to }, before, after);
+    const after = new FileIndex(paths.map((p) => movedPath(p, move)));
+    const rewrite = (path: string, text: string) => rewriteLinks(text, path, move, before, after);
 
     const docs = tree.entries.filter(isReadableDoc);
     const edited = new Map<string, string>();
@@ -87,8 +92,9 @@ export class GitHubRepo {
       for (const [n, doc] of batch.entries()) {
         const text = texts[n];
         if (text !== null && rewrite(doc.path, text!) === text) continue;
-        // GraphQL은 큰 문서를 자르고 깨진 글자를 바꿔 주므로, 고칠 문서는 원본 바이트로 다시 읽는다.
-        const original = await this.#readBlob(doc);
+        // GraphQL은 큰 문서를 자르고 깨진 글자를 바꿔 준다. 고칠 문서가 원본과 다르면 원본 바이트로 다시 읽는다.
+        const exact = text !== null && (await blobSha(new TextEncoder().encode(text!))) === doc.sha;
+        const original = exact ? text! : await this.#readBlob(doc);
         if (original === null) continue;
         const next = rewrite(doc.path, original);
         if (next !== original) edited.set(doc.path, next);

@@ -57,18 +57,31 @@ function unfold(target: string, source: string): string | null {
 const WIKILINK = /(\[\[)([^\[\]\n|#^]+?)(?=\\?\||[#^]|\]\])(?=[^\[\]\n]*\]\](?!\((?:\.{0,2}\/|[a-z][a-z\d+.-]*:)))/g;
 const MARKDOWN_LINK = /(\]\()(<[^<>\n]+>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*)(?=\s*(?:"[^"\n]*"|'[^'\n]*')?\s*\))/g;
 
+/** 이름을 바꾸거나 옮기는 일. folder면 그 아래의 모든 파일이 함께 간다. */
+export interface Move {
+  from: string;
+  to: string;
+  folder?: boolean;
+}
+
+/** 옮긴 뒤의 경로. 옮기지 않는 파일은 그대로다. */
+export function movedPath(path: string, { from, to, folder }: Move): string {
+  if (folder) return path.startsWith(`${from}/`) ? to + path.slice(from.length) : path;
+  return path === from ? to : path;
+}
+
 /**
- * 문서 이름이 바뀐 뒤에도 모든 링크가 전과 같은 파일을 가리키게 고친다.
+ * 문서나 폴더의 이름이 바뀐 뒤에도 모든 링크가 전과 같은 파일을 가리키게 고친다.
  * 가리키는 곳이 달라진 링크만 바꾸고 나머지 글자는 건드리지 않는다.
  */
 export function rewriteLinks(
   text: string,
   source: string,
-  rename: { from: string; to: string },
+  move: Move,
   before: FileIndex,
   after: FileIndex,
 ): string {
-  const moved = (path: string) => (path === rename.from ? rename.to : path);
+  const moved = (path: string) => movedPath(path, move);
   const newSource = moved(source);
   const code = codeRanges(text);
   const inCode = (at: number) => code.some(([from, to]) => from <= at && at < to);

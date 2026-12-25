@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
-import { FileIndex, findHash, linkTarget, rewriteLinks } from '../src/shared/links.ts';
+import { FileIndex, findHash, linkTarget, movedPath, rewriteLinks } from '../src/shared/links.ts';
 import { newDocPath } from '../src/shared/path.ts';
 
 /** 이름을 바꾼 뒤 source 문서의 내용. */
-function rename(files: string[], from: string, to: string, source: string, text: string) {
-  const after = files.map((f) => (f === from ? to : f));
-  return rewriteLinks(text, source, { from, to }, new FileIndex(files), new FileIndex(after));
+function rename(files: string[], from: string, to: string, source: string, text: string, folder = false) {
+  const move = { from, to, folder };
+  const after = files.map((f) => movedPath(f, move));
+  return rewriteLinks(text, source, move, new FileIndex(files), new FileIndex(after));
 }
 
 test('여러 꼴의 위키 링크를 고치고 별명, 제목, 나머지 원문은 그대로 둔다', () => {
@@ -26,6 +27,16 @@ test('코드 안의 글자는 바꾸지 않는다', () => {
 test('폴더만 옮기면 이름으로 건 링크는 그대로이고 경로로 건 링크만 바뀐다', () => {
   expect(rename(['가.md', '나.md'], '가.md', '보관/가.md', '나.md', '[[가]] [글](가.md) [글](./가.md#절)')).toBe(
     '[[가]] [글](보관/가.md) [글](./보관/가.md#절)',
+  );
+});
+
+test('폴더를 옮기면 안팎의 경로 링크만 바뀌고, 함께 옮긴 파일끼리의 상대 경로는 그대로다', () => {
+  const files = ['팀/회의.md', '팀/계획/올해.md', '팀/img/표.png', '팀원/회의.md', '홈.md'];
+  expect(rename(files, '팀', '조직/제품팀', '홈.md', '[[팀/회의]] [[올해]] [글](팀/계획/올해.md) [[팀원/회의]] [[팀]]', true)).toBe(
+    '[[조직/제품팀/회의]] [[올해]] [글](조직/제품팀/계획/올해.md) [[팀원/회의]] [[팀]]',
+  );
+  expect(rename(files, '팀', '조직/제품팀', '팀/계획/올해.md', '![](../img/표.png) [홈](../../홈.md) [[팀/회의]] [[../회의]]', true)).toBe(
+    '![](../img/표.png) [홈](../../../홈.md) [[조직/제품팀/회의]] [[../회의]]',
   );
 });
 

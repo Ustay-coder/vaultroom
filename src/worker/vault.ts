@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
-import { FileIndex } from '../shared/links.ts';
-import { isDocPath, isFilePath, isImage, isInside, isNewDocPath, newImagePath, pathKey } from '../shared/path.ts';
-import { addFile, configOf, GitHubDoc, RemoteError } from './github.ts';
+import { FileIndex, movedPath, type Move } from '../shared/links.ts';
+import { folderPrefix, isDocPath, isFilePath, isImage, isInside, isNewDocPath, newImagePath, pathKey } from '../shared/path.ts';
+import { addFile, blobSha, configOf, GitHubDoc, RemoteError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
 import type { AgentToken, Member } from '../shared/protocol.ts';
@@ -10,15 +10,13 @@ import { TokenStore } from './tokens.ts';
 import { SearchIndex } from './search.ts';
 import type { SearchResult } from '../shared/search.ts';
 
+/** 폴더를 옮기기 전에 한꺼번에 저장할 문서 수. */
+const FLUSH_BATCH = 10;
+
 export type Result<T> = ({ ok: true } & T) | { ok: false; status: number; message: string };
 
 /** 사용자가 고칠 수 있는 이유로 거절할 때 던진다. */
 class Refused extends Error {}
-
-interface Move {
-  from: string;
-  to: string;
-}
 
 /**
  * 볼트 하나의 목록과 이름을 관리한다.
@@ -139,18 +137,49 @@ export class Vault extends DurableObject<Env> {
       await this.#tree(); // 앞서 끝내지 못한 이동이 있으면 여기서 정리된다.
       await this.#flush(from);
 
+      const move: Move = { from, to };
       const relinked = await this.#repo.rename(
-        from,
-        to,
+        move,
         editor,
         (tree) => {
           if (!tree.entries.some((e) => e.path === from)) throw new Refused('저장소에 이 문서가 없습니다. 먼저 저장해 주세요');
           checkFree(tree, to, from);
         },
-        () => this.ctx.storage.kv.put<Move>('move', { from, to }),
+        () => this.ctx.storage.kv.put<Move>('move', move),
       );
-      await this.#finishMove({ from, to });
+      await this.#finishMove(move, [from]);
       return { path: to, relinked };
+    });
+  }
+
+  /** 폴더와 그 안의 모든 파일을 커밋 하나로 옮긴다. */
+  renameFolder(from: string, to: string, editor: string): Promise<Result<{ path: string; moved: number; relinked: number }>> {
+    return this.#enqueue(async () => {
+      const inside = `${from}/`;
+      // 웹에 보여 주는 맨 위 폴더는 설정에 적혀 있어 웹에서 바꿀 수 없다.
+      const isOwn = (folder: string) => isFilePath(folder) && this.#isShown(`${folder}/`) && folderPrefix(folder) !== folderPrefix(this.env.VAULT_FOLDER);
+      if (!isOwn(from) || !isOwn(to) || !isNewDocPath(`${to}/글.md`)) throw new Refused('쓸 수 없는 이름입니다');
+      if (from === to) return { path: to, moved: 0, relinked: 0 };
+      if (pathKey(to).startsWith(pathKey(inside))) throw new Refused('폴더를 그 폴더 안으로 옮길 수 없습니다');
+      if (pathKey(from).startsWith(`${pathKey(to)}/`)) throw new Refused('같은 이름의 폴더가 이미 있습니다');
+      await this.#tree(); // 앞서 끝내지 못한 이동이 있으면 여기서 정리된다.
+      const opened = this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE alias = 0').toArray().map(({ path }) => path);
+      const rooms = opened.filter((path) => path.startsWith(inside));
+      for (let i = 0; i < rooms.length; i += FLUSH_BATCH) await Promise.all(rooms.slice(i, i + FLUSH_BATCH).map((path) => this.#flush(path)));
+
+      const move: Move = { from, to, folder: true };
+      let docs: string[] = [];
+      const relinked = await this.#repo.rename(
+        move,
+        editor,
+        (tree) => {
+          docs = tree.entries.map((e) => e.path).filter((path) => path.startsWith(inside) && isDocPath(path));
+          checkFreeFolder(tree, move);
+        },
+        () => this.ctx.storage.kv.put<Move>('move', move),
+      );
+      await this.#finishMove(move, docs);
+      return { path: to, moved: docs.length, relinked };
     });
   }
 
@@ -182,6 +211,16 @@ export class Vault extends DurableObject<Env> {
     return target;
   }
 
+  /** 옮긴 문서면 지금 경로. */
+  currentPath(path: string): string {
+    const row = this.#row(path);
+    return row?.alias ? this.#pathOf(row.room) : path;
+  }
+
+  #pathOf(room: string): string {
+    return this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE room = ? AND alias = 0', room).one().path;
+  }
+
   async #resolve(path: string, room: string | null): Promise<{ room: string; path: string }> {
     if (room) {
       const [known] = this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE room = ? AND alias = 0', room).toArray();
@@ -195,8 +234,7 @@ export class Vault extends DurableObject<Env> {
       return { room: path, path };
     }
     if (!row.alias) return { room: row.room, path };
-    const { path: current } = this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE room = ? AND alias = 0', row.room).one();
-    return { room: row.room, path: current };
+    return { room: row.room, path: this.#pathOf(row.room) };
   }
 
   #isShown(path: string) {
@@ -206,26 +244,37 @@ export class Vault extends DurableObject<Env> {
   /** 최신 파일 목록. 읽을 때마다 끝내지 못한 이동과 쓸모없어진 옛 이름을 정리한다. */
   async #tree(): Promise<Tree> {
     const tree = await this.#repo.tree();
-    const has = (path: string) => tree.entries.some((e) => e.path === path);
+    const paths = new Set(tree.entries.map((e) => e.path));
     const move = this.ctx.storage.kv.get<Move>('move');
     if (move) {
-      if (has(move.to) && !has(move.from)) await this.#finishMove(move);
+      const back: Move = { ...move, from: move.to, to: move.from };
+      const landed = [...paths].map((path) => movedPath(path, back)).filter((path) => !paths.has(path));
+      const left = [...paths].some((path) => movedPath(path, move) !== path);
+      if (landed.length && !left) await this.#finishMove(move, landed.filter(isDocPath));
       else this.ctx.storage.kv.delete('move');
     }
     for (const { path } of this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE alias = 1').toArray()) {
-      if (has(path)) this.#dropAlias(path);
+      if (paths.has(path)) this.#dropAlias(path);
     }
     return tree;
   }
 
-  async #finishMove({ from, to }: Move) {
-    const room = this.#row(from)?.room ?? from;
+  /** 저장소에서 옮긴 문서(옛 경로)를 편집 서버에도 반영한다. 아직 저장소에 없는 새 문서도 폴더를 따라간다. */
+  async #finishMove(move: Move, docs: string[]) {
+    const opened = this.ctx.storage.sql.exec<{ path: string; room: string }>('SELECT path, room FROM rooms WHERE alias = 0').toArray();
+    const rooms = new Map(opened.map(({ path, room }) => [path, room]));
+    const moving = new Set([...docs, ...[...rooms.keys()].filter((path) => movedPath(path, move) !== path)]);
     this.ctx.storage.transactionSync(() => {
-      this.ctx.storage.sql.exec('DELETE FROM rooms WHERE path = ? OR (alias = 1 AND room = (SELECT room FROM rooms WHERE path = ? AND alias = 0))', to, to);
-      this.#setRow(to, room, false);
-      this.#setRow(from, room, true);
+      for (const from of moving) {
+        const to = movedPath(from, move);
+        // 옛 이름만 남은 자리에 밖에서 만든 문서면, 앞서 옮긴 문서와 섞이지 않게 새 편집 서버를 준다.
+        const room = rooms.get(from) ?? (this.#row(from) ? `${from}#${crypto.randomUUID()}` : from);
+        this.ctx.storage.sql.exec('DELETE FROM rooms WHERE path = ? OR (alias = 1 AND room = (SELECT room FROM rooms WHERE path = ? AND alias = 0))', to, to);
+        this.#setRow(to, room, false);
+        this.#setRow(from, room, true);
+      }
     });
-    await this.#stub(room).moveTo(to);
+    await Promise.all([...moving].filter((path) => rooms.has(path)).map((path) => this.#stub(rooms.get(path)!).moveTo(movedPath(path, move))));
     this.ctx.storage.kv.delete('move');
   }
 
@@ -264,18 +313,18 @@ export class Vault extends DurableObject<Env> {
   }
 }
 
-/** Git이 파일 내용에 붙이는 이름. */
-async function blobSha(bytes: Uint8Array): Promise<string> {
-  const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
-  const all = new Uint8Array(head.length + bytes.length);
-  all.set(head);
-  all.set(bytes, head.length);
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', all)), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 function checkFree(tree: Tree, path: string, except?: string) {
   const key = pathKey(path);
   if (tree.entries.some((e) => e.path !== except && pathKey(e.path) === key)) throw new Refused('같은 이름의 문서가 이미 있습니다');
+}
+
+function checkFreeFolder(tree: Tree, move: Move) {
+  const isMoving = (path: string) => movedPath(path, move) !== path;
+  const files = [...tree.entries, ...tree.hidden].map((e) => e.path);
+  if (!files.some(isMoving)) throw new Refused('저장소에 이 폴더가 없습니다. 이미 옮겼을 수 있습니다');
+  if (files.some((path) => isMoving(path) && movedPath(path, move).length > 500)) throw new Refused('경로가 너무 길어지는 문서가 있습니다. 더 짧은 이름을 쓰세요');
+  const key = pathKey(move.to);
+  if (files.some((path) => !isMoving(path) && `${pathKey(path)}/`.startsWith(`${key}/`))) throw new Refused('같은 이름의 폴더가 이미 있습니다');
 }
 
 export const vaultName = (env: Env) => `${env.GITHUB_REPO}@${env.GITHUB_BRANCH}`;

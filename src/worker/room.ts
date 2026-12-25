@@ -157,8 +157,11 @@ export class DocRoom extends DurableObject<Env> {
   /** 이름을 바꾸거나 지우기 전에 남은 수정을 저장한다. 다 저장됐으면 true. */
   async flush(): Promise<boolean> {
     if (!this.#loaded) return true;
+    await this.#running;
+    // 남은 글이 없거나 이미 지워진 문서면 저장소에 물어볼 것도 없다.
+    if (!this.#dirty || this.#sync.removed) return true;
     await this.#enqueue(true).catch(() => {});
-    return this.#save.kind === 'saved' || this.#save.kind === 'dirty';
+    return this.#save.kind !== 'error';
   }
 
   /** 저장소가 바뀐 것을 기다리지 않고 바로 확인한다. 실패하면 열린 화면이 있는 동안 알람이 다시 확인한다. */
@@ -185,6 +188,9 @@ export class DocRoom extends DurableObject<Env> {
       this.#setMeta('path', path);
       this.#announce();
     });
+    await this.#running;
+    // 아무도 보고 있지 않으면 다음에 열 때 맞춘다. 큰 폴더를 옮길 때 GitHub에 요청이 몰리지 않는다.
+    if (!this.#dirty && !this.ctx.getWebSockets().length) return;
     await this.#enqueue(false).catch(() => {});
     if (this.#dirty) await this.#schedule(Number(this.env.SAVE_IDLE_MS));
   }

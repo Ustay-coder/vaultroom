@@ -134,10 +134,16 @@ test('정한 폴더 밖의 문서는 보이지도 열리지도 않는다', async
   expect(await change('patch', { path: '회사/전략/예산.md', to: '강의/예산.md' })).toBe(409);
   expect(await change('delete', { path: '강의/비밀.md' })).toBe(409);
   expect(await change('delete', { path: '회사/../강의/비밀.md' })).toBe(409);
+  const move = (path: string, to: string) => api.patch(`${app.url}/api/folders`, { data: { path, to } }).then((res) => res.status());
+  expect(await move('강의', '회사/강의')).toBe(409);
+  expect(await move('회사/전략', '강의/전략')).toBe(409);
+  expect(await move('회사/전략', '회사/../강의/전략')).toBe(409);
+  expect(await move('회사', '본사')).toBe(409);
+  expect(await move('회사/전략', '회사')).toBe(409);
   expect(github.read('강의/비밀.md')).toBeDefined();
 
   await page.getByRole('button', { name: '새 문서' }).click();
-  expect(await page.getByLabel('폴더').inputValue()).toBe('전략');
+  expect(await page.getByLabel('폴더', { exact: true }).inputValue()).toBe('전략');
   await page.getByLabel('문서 이름').fill('회고');
   await page.getByRole('button', { name: '만들기' }).click();
   await list.getByRole('link', { name: '회고' }).waitFor();
