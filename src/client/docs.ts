@@ -52,7 +52,13 @@ export async function showDocs(top: string): Promise<Docs> {
           sessionStorage.setItem(CLOSED_KEY, JSON.stringify([...closed]));
         });
         details.append(summary, list(folder));
-        ul.append(wrap(details));
+        const rename = Object.assign(document.createElement('button'), { type: 'button', textContent: '✎', title: '폴더 이름 바꾸기' });
+        rename.className = 'rename-folder';
+        rename.setAttribute('aria-label', `${folder.slice(top.length, -1)} 폴더 이름 바꾸기`);
+        rename.onclick = () => askRenameFolder(folder.slice(0, -1));
+        const item = wrap(details);
+        item.append(rename);
+        ul.append(item);
       }
       for (const doc of (docs ?? []).filter((d) => folderOf(d) === parent).sort((a, b) => byName(titleOf(a), titleOf(b)))) {
         const a = document.createElement('a');
@@ -81,6 +87,27 @@ export async function showDocs(top: string): Promise<Docs> {
     index = new FileIndex(files);
     render();
     changed();
+  };
+
+  const askRenameFolder = (path: string) => {
+    const help = '안에 있는 문서와 그림이 함께 옮겨지고, 그 문서를 가리키던 링크도 고칩니다. 문서가 많으면 조금 걸립니다.';
+    const parent = folderOf(path);
+    const text = { title: '폴더 이름 바꾸기', submit: '바꾸기', help, name: path.slice(parent.length), folder: parent.slice(top.length, -1), labels: ['폴더 이름', '상위 폴더'] as const };
+    ask(top, text, async (doc) => {
+      const to = doc.replace(/\.md$/, '');
+      const res = await fetch('/api/folders', { method: 'PATCH', body: JSON.stringify({ path, to }) });
+      if (!res.ok) return res;
+      const { moved, relinked } = (await res.json()) as { moved: number; relinked: number };
+      for (const folder of [...closed]) {
+        if (!folder.startsWith(`${path}/`)) continue;
+        closed.delete(folder);
+        closed.add(to + folder.slice(path.length));
+      }
+      sessionStorage.setItem(CLOSED_KEY, JSON.stringify([...closed]));
+      await refresh();
+      $('#list-note').textContent = `문서 ${moved}개를 옮겼습니다.${relinked ? ` 다른 문서 ${relinked}개의 링크도 고쳤습니다.` : ''}`;
+      return res;
+    });
   };
 
   $('#create').onclick = () =>
@@ -147,7 +174,7 @@ const send = (method: string, body: unknown) => fetch('/api/docs', { method, bod
 
 function ask(
   top: string,
-  text: { title: string; submit: string; help: string; name: string; folder: string },
+  text: { title: string; submit: string; help: string; name: string; folder: string; labels?: readonly [name: string, folder: string] },
   run: (path: string) => Promise<Response>,
 ) {
   const dialog = $<HTMLDialogElement>('#name-dialog');
@@ -156,6 +183,7 @@ function ask(
   const error = $('#name-error');
   const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
   $('#name-title').textContent = text.title;
+  [$('#name-label').textContent, $('#folder-label').textContent] = text.labels ?? ['문서 이름', '폴더'];
   $('#name-help').textContent = text.help;
   submit.textContent = text.submit;
   submit.disabled = false;

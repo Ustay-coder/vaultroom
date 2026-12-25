@@ -35,6 +35,11 @@ beforeAll(async () => {
     '인사/온보딩.md': '# 온보딩\n\n먼저 [[채용]]을 읽는다. ![](../그림/조직도.png)\n',
     '홈.md': '채용은 [[채용|여기]]와 [문서](인사/채용.md)\n',
     '그림/조직도.png': 'png',
+    '팀/계획.md': '# 계획\n\n[[팀/기록/1월]] ![](그림/표.png)\n',
+    '팀/기록/1월.md': '# 1월\n\n[계획](../계획.md)\n',
+    '팀/그림/표.png': 'png',
+    '팀/.숨김': '함께 간다',
+    '팀원.md': '[[팀/계획]] [[1월]]\n',
     '그림/도표.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#4f46b8"/></svg>',
     '그림/위험.html': '<script>alert(1)</script>',
     '안내/시작.md': `# 시작\n\n![[도표.svg|200]]\n\n![설명](../그림/도표.svg)\n\n[[길잡이#둘째 절|길잡이로]] [같은 글](길잡이.md) [위험](javascript:alert(1))\n\n[[아직 없음]]\n`,
@@ -218,9 +223,9 @@ test('원문 기호를 숨겨 보여 주고 체크 상자를 눌러 고칠 수 �
 });
 
 const rename = async (page: Page, name: string, folder?: string) => {
-  await page.getByRole('button', { name: '이름 바꾸기' }).click();
+  await page.getByRole('button', { name: '이름 바꾸기', exact: true }).click();
   await page.getByLabel('문서 이름').fill(name);
-  if (folder !== undefined) await page.getByLabel('폴더').fill(folder);
+  if (folder !== undefined) await page.getByLabel('폴더', { exact: true }).fill(folder);
   await page.getByRole('button', { name: '바꾸기', exact: true }).click();
 };
 
@@ -233,12 +238,12 @@ test('폴더 목록에서 문서를 열고 새 문서를 만든다', async () =>
   expect(await list.innerText()).not.toContain('숨김');
 
   await page.getByRole('button', { name: '새 문서' }).click();
-  expect(await page.getByLabel('폴더').inputValue()).toBe('인사');
+  expect(await page.getByLabel('폴더', { exact: true }).inputValue()).toBe('인사');
   await page.getByLabel('문서 이름').fill('채용');
   await page.getByRole('button', { name: '만들기' }).click();
   await page.getByText('같은 이름의 문서가 이미 있습니다').waitFor();
   await page.getByLabel('문서 이름').fill('2026 회의록');
-  await page.getByLabel('폴더').fill('회의/정기');
+  await page.getByLabel('폴더', { exact: true }).fill('회의/정기');
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.dialog.png` });
   await page.getByRole('button', { name: '만들기' }).click();
   await list.getByRole('link', { name: '2026 회의록' }).waitFor();
@@ -339,9 +344,59 @@ test('이름을 바꾸는 동안에도 여럿이 쓴 글과 외부 커밋이 남
   await eventually(() => expect(new URL(old.url()).searchParams.get('doc')).toBe('인사/2026/채용 최종.md'));
 });
 
+const renameFolder = async (page: Page, folder: string, name: string, parent?: string) => {
+  const button = page.getByRole('button', { name: `${folder} 폴더 이름 바꾸기`, exact: true });
+  await button.focus();
+  await button.click();
+  await page.getByLabel('폴더 이름', { exact: true }).fill(name);
+  if (parent !== undefined) await page.getByLabel('상위 폴더').fill(parent);
+  await page.getByRole('button', { name: '바꾸기', exact: true }).click();
+};
+
+test('폴더 이름을 바꾸면 안의 파일과 쓰던 글, 링크가 함께 옮겨진다', async () => {
+  const [a, b] = await Promise.all([join('지안', '팀/계획.md'), join('민수', '팀/새 글.md')]);
+  await Promise.all([a, b].map((p) => editor(p).waitFor()));
+  await renameFolder(a, '팀', '인사');
+  await a.getByText('같은 이름의 폴더가 이미 있습니다').waitFor();
+  await a.getByRole('button', { name: '취소' }).click();
+  await renameFolder(a, '팀', '안', '팀');
+  await a.getByText('그 폴더 안으로 옮길 수 없습니다').waitFor();
+  if (process.env['SCREENSHOT']) await a.screenshot({ path: process.env['SCREENSHOT'].replace('.png', '-folder.png') });
+  await a.getByRole('button', { name: '취소' }).click();
+
+  // 저장하기 전의 글과, 옮기는 순간 밖에서 올라온 커밋도 남는다.
+  await typeAfter(a, '# 계획'.slice(2), ' 쓰던 글');
+  github.onceBeforeRefUpdate(() => github.push('팀/기록/1월.md', (t) => `${t}에이전트가 쓴 글\n`));
+  await renameFolder(a, '팀', '제품팀', '조직');
+  await a.getByText('문서 2개를 옮겼습니다. 다른 문서 1개의 링크도 고쳤습니다.').waitFor();
+  expect(github.paths().filter((path) => path.startsWith('팀/'))).toEqual([]);
+  expect(github.read('조직/제품팀/계획.md')).toBe('# 계획 쓰던 글\n\n[[조직/제품팀/기록/1월]] ![](그림/표.png)\n');
+  expect(github.read('조직/제품팀/기록/1월.md')).toBe('# 1월\n\n[계획](../계획.md)\n에이전트가 쓴 글\n');
+  expect(github.read('조직/제품팀/그림/표.png')).toBe('png');
+  expect(github.read('조직/제품팀/.숨김')).toBe('함께 간다');
+  expect(github.read('팀원.md')).toBe('[[조직/제품팀/계획]] [[1월]]\n');
+  expect(github.commits.at(-1)!.message).toContain('팀 폴더 이름을 조직/제품팀로 변경');
+
+  // 열어 둔 화면은 새 경로로 이어지고, 아직 저장소에 없던 새 문서도 따라간다.
+  await eventually(() => expect(new URL(a.url()).searchParams.get('doc')).toBe('조직/제품팀/계획.md'));
+  await eventually(() => expect(new URL(b.url()).searchParams.get('doc')).toBe('조직/제품팀/새 글.md'));
+  await editor(b).click();
+  await b.keyboard.type('첫 줄');
+  await eventually(() => expect(github.read('조직/제품팀/새 글.md')).toBe('첫 줄'));
+  await typeAfter(a, '쓰던 글', ' 이어서');
+  await eventually(() => expect(github.read('조직/제품팀/계획.md')).toContain('쓰던 글 이어서'));
+  expect(github.paths().filter((path) => path.startsWith('팀/'))).toEqual([]);
+
+  // 한 번도 연 적 없는 문서의 옛 주소도 옮긴 문서를 연다.
+  const old = await join('나무', '팀/기록/1월.md');
+  await editor(old).getByText('에이전트가 쓴 글').waitFor();
+  await eventually(() => expect(new URL(old.url()).searchParams.get('doc')).toBe('조직/제품팀/기록/1월.md'));
+});
+
 test('로그인하지 않은 요청과 다른 사이트의 요청을 막는다', async () => {
   expect((await fetch(`${app.url}/ws/${encodeURIComponent('동시.md')}`, { headers: { upgrade: 'websocket' } }).catch(() => ({ status: 401 }))).status).toBe(401);
   for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) expect((await fetch(`${app.url}/api/docs`, { method })).status).toBe(401);
+  expect((await fetch(`${app.url}/api/folders`, { method: 'PATCH' })).status).toBe(401);
   expect((await fetch(`${app.url}/api/session`, { headers: { cookie: 'vaultroom_session=x.9999999999.00' } })).status).toBe(401);
   expect((await fetch(`${app.url}/api/login`, { method: 'POST', body: JSON.stringify({ name: 'x', key: 'wrong' }) })).status).toBe(401);
   expect((await fetch(`${app.url}/api/login`, { method: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' })).status).toBe(403);
@@ -381,4 +436,19 @@ test('이름 바꾸기 커밋이 올라간 순간 서버가 꺼져도 다시 켜
   await eventually(() => expect(github.read('첫 화면.md')).toContain('이어서'));
   expect(new URL(again.url()).searchParams.get('doc')).toBe('첫 화면.md');
   expect(github.read('홈.md')).toBeUndefined();
+});
+
+test('폴더를 옮기는 커밋이 올라간 순간 서버가 꺼져도 다시 켜면 마저 옮긴다', async () => {
+  const page = await join('지안', '안내/길잡이.md');
+  await editor(page).waitFor();
+  let stopped: Promise<void> | undefined;
+  github.onceBeforeRefUpdate(() => (stopped = app.stop()));
+  await renameFolder(page, '안내', '도움말');
+  await eventually(() => expect(github.read('도움말/길잡이.md')).toBeDefined());
+  await stopped;
+  app = await startApp({ GITHUB_API_URL: github.url, GITHUB_REPO: 'o/r', GITHUB_TOKEN: 'test-token' }, app.data);
+  const again = await join('민수', '안내/길잡이.md');
+  await editor(again).getByText('길잡이').waitFor();
+  await eventually(() => expect(new URL(again.url()).searchParams.get('doc')).toBe('도움말/길잡이.md'));
+  expect(github.paths().filter((path) => path.startsWith('안내/'))).toEqual([]);
 });

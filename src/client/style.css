@@ -52,6 +52,11 @@ header { grid-column: 1 / -1; }
 #tree summary { cursor: pointer; font-weight: 600; }
 #tree summary::before { content: '▸'; display: inline-block; width: 1.1em; color: var(--quiet); }
 #tree details[open] > summary::before { content: '▾'; }
+#tree li { position: relative; }
+#tree summary { padding-right: 34px; }
+.rename-folder { position: absolute; top: 2px; right: 2px; padding: 2px 8px; border: 0; background: none; color: var(--quiet); opacity: 0; }
+.rename-folder:focus-visible, #tree details:has(> summary:hover, > summary:focus-visible) + .rename-folder, .rename-folder:hover { opacity: 1; }
+@media (hover: none) { .rename-folder { opacity: 1; } }
 #tree a:hover, #tree summary:hover { background: var(--hover); }
 #tree a[aria-current] { background: var(--hover); color: var(--accent); font-weight: 600; }
 #empty { margin: 20vh auto; padding: 0 20px; text-align: center; color: var(--quiet); }

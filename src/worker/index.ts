@@ -65,10 +65,13 @@ export default {
     if (!session || (setup.login === 'google' && !role)) return Response.json({ login: setup.login }, { status: 401 });
     const { name } = session;
     if (url.pathname === '/api/session') {
-      return Response.json({ name, admin: role === 'admin', defaultDoc: env.DEFAULT_DOC, folder: folderPrefix(env.VAULT_FOLDER) });
+      // 기본 문서를 옮겼어도 첫 화면에서 열리게 지금 경로로 알려 준다.
+      const defaultDoc = await env.VAULT.getByName(vaultName(env)).currentPath(env.DEFAULT_DOC);
+      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER) });
     }
     if (url.pathname === '/api/members') return role === 'admin' ? members(request, env, name) : new Response('관리자만 볼 수 있습니다', { status: 403 });
     if (url.pathname === '/api/docs') return docs(request, env, name);
+    if (url.pathname === '/api/folders' && request.method === 'PATCH') return renameFolder(request, env, name);
     if (url.pathname === '/api/search' && request.method === 'GET') {
       return Response.json(await env.VAULT.getByName(vaultName(env)).search(url.searchParams.get('q') ?? ''));
     }
@@ -118,6 +121,13 @@ async function docs(request: Request, env: Env, name: string) {
   else if (request.method === 'PATCH' && typeof body?.path === 'string' && typeof body.to === 'string') result = await vault.rename(body.path, body.to, name);
   else if (request.method === 'DELETE' && typeof body?.path === 'string') result = await vault.remove(body.path, name);
   else return new Response('bad request', { status: 400 });
+  return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
+}
+
+async function renameFolder(request: Request, env: Env, name: string) {
+  const body = await request.json<{ path?: unknown; to?: unknown }>().catch(() => null);
+  if (typeof body?.path !== 'string' || typeof body.to !== 'string') return new Response('bad request', { status: 400 });
+  const result = await env.VAULT.getByName(vaultName(env)).renameFolder(body.path, body.to, name);
   return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
 }
 

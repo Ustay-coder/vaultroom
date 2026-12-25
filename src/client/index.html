@@ -59,8 +59,8 @@
     <dialog id="name-dialog" aria-labelledby="name-title">
       <form method="dialog">
         <h2 id="name-title"></h2>
-        <label>문서 이름 <input name="name" autocomplete="off" maxlength="120" /></label>
-        <label>폴더 <input name="folder" autocomplete="off" list="folders" placeholder="비워 두면 맨 위에 둡니다" /></label>
+        <label><span id="name-label"></span> <input name="name" autocomplete="off" maxlength="120" /></label>
+        <label><span id="folder-label"></span> <input name="folder" autocomplete="off" list="folders" placeholder="비워 두면 맨 위에 둡니다" /></label>
         <datalist id="folders"></datalist>
         <p id="name-help"></p>
         <p id="name-error" role="alert"></p>
