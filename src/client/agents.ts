@@ -1,4 +1,5 @@
 import type { AgentToken } from '../shared/protocol.ts';
+import { confirmButton } from './confirm.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -20,18 +21,11 @@ export function setupAgents() {
         const item = document.createElement('li');
         const label = document.createElement('span');
         label.textContent = `${name} (${owner}, ${new Date(createdAt).toLocaleDateString('ko')})`;
-        const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '연결 끊기' });
-        remove.setAttribute('aria-label', `${name} 연결 끊기`);
-        remove.onclick = async () => {
-          if (remove.dataset['sure'] === undefined) {
-            remove.dataset['sure'] = '';
-            remove.textContent = '정말 끊기';
-            return;
-          }
+        const remove = confirmButton(name, '연결 끊기', '정말 끊기', async () => {
           const gone = await send('DELETE', { id });
           if (gone?.ok) await refresh();
           else await fail(gone);
-        };
+        });
         item.append(label, remove);
         return item;
       }),

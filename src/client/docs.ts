@@ -69,6 +69,7 @@ export async function showDocs(top: string): Promise<Docs> {
   const refresh = async () => {
     const res = await fetch('/api/docs').catch(() => null);
     if (!res?.ok) {
+      if (res?.status === 401) return void ($('#list-note').textContent = '로그인이 끝났습니다. 새로고침해 다시 들어와 주세요.');
       $('#list-note').textContent = `목록을 새로 읽지 못했습니다. ${res ? await res.text() : ''}`;
       return;
     }

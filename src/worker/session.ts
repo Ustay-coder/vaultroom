@@ -18,6 +18,27 @@ export async function keyMatches(given: string, expected: string) {
   return equal(await sign(given, expected), await sign(expected, expected));
 }
 
+/** 로그인한 사람. 접속 키로 들어오면 이름만 있다. */
+export interface Session {
+  name: string;
+  email?: string;
+  hd?: string;
+}
+
+export async function readSession(request: Request, secret: string): Promise<Session | null> {
+  const saved = await readCookie(request, SESSION_COOKIE, secret);
+  try {
+    const session = JSON.parse(saved ?? 'null') as Session | null;
+    return typeof session?.name === 'string' ? session : null;
+  } catch {
+    // 이름만 담던 예전 쿠키다. 누구인지 알 수 없으므로 다시 로그인하게 한다.
+    return null;
+  }
+}
+
+export const sessionCookie = (session: Session, options: { secret: string; secure: boolean }) =>
+  signedCookie(SESSION_COOKIE, JSON.stringify(session), { ...options, seconds: SESSION_S });
+
 interface CookieOptions {
   secret: string;
   secure: boolean;

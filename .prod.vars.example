@@ -10,7 +10,7 @@ ATTACHMENT_FOLDER=./attachments
 
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-# 들어올 사람. 회사 도메인이나 이메일 목록 가운데 하나는 채웁니다.
+# 회사 도메인의 계정은 모두 들어옵니다. GOOGLE_EMAILS에 적은 사람은 관리자가 되어 사이트에서 다른 사람을 추가합니다. 하나는 채웁니다.
 GOOGLE_DOMAIN=
 GOOGLE_EMAILS=
 # openssl rand -hex 32 로 새로 만듭니다. .dev.vars의 값을 다시 쓰지 마세요.

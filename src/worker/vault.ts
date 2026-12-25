@@ -4,7 +4,8 @@ import { isDocPath, isFilePath, isImage, isInside, isNewDocPath, newImagePath, p
 import { addFile, configOf, GitHubDoc, RemoteError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
-import type { AgentToken } from '../shared/protocol.ts';
+import type { AgentToken, Member } from '../shared/protocol.ts';
+import { admins, companyDomain, MemberStore } from './members.ts';
 import { TokenStore } from './tokens.ts';
 import { SearchIndex } from './search.ts';
 import type { SearchResult } from '../shared/search.ts';
@@ -29,6 +30,7 @@ export class Vault extends DurableObject<Env> {
   #repo: GitHubRepo;
   #search: SearchIndex;
   #tokens: TokenStore;
+  #members: MemberStore;
   #running: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -36,6 +38,7 @@ export class Vault extends DurableObject<Env> {
     this.#repo = new GitHubRepo(configOf(env));
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (path TEXT PRIMARY KEY, room TEXT NOT NULL, alias INTEGER NOT NULL)');
     this.#tokens = new TokenStore(ctx.storage.sql);
+    this.#members = new MemberStore(ctx.storage.sql);
     this.#search = new SearchIndex(ctx.storage, env.VAULT_FOLDER, this.#repo, () => this.#repo.tree(), (path) => this.#isShown(path));
   }
 
@@ -58,8 +61,8 @@ export class Vault extends DurableObject<Env> {
     return this.#tokens.list();
   }
 
-  addToken(name: string, owner: string): Promise<string> {
-    return this.#tokens.add(name, owner);
+  addToken(name: string, owner: string, email: string | null): Promise<string> {
+    return this.#tokens.add(name, owner, email);
   }
 
   removeToken(id: string) {
@@ -68,6 +71,32 @@ export class Vault extends DurableObject<Env> {
 
   findToken(token: string): Promise<AgentToken | null> {
     return this.#tokens.find(token);
+  }
+
+  members(): Member[] {
+    return this.#members.list();
+  }
+
+  isMember(email: string): boolean {
+    return this.#members.has(email);
+  }
+
+  addMember(asked: string, addedBy: string): Result<{ email: string }> {
+    const email = asked.trim().toLowerCase();
+    const refuse = (status: number, message: string) => ({ ok: false as const, status, message });
+    if (email.length > 254 || !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email)) return refuse(400, '이메일 주소를 확인해 주세요');
+    if (admins(this.env).includes(email) || this.#members.has(email)) return refuse(409, '이미 추가한 계정입니다');
+    if (companyDomain(this.env) && email.endsWith(`@${companyDomain(this.env)}`)) return refuse(409, '회사 계정은 추가하지 않아도 들어올 수 있습니다');
+    this.#members.add(email, addedBy);
+    return { ok: true, email };
+  }
+
+  /** 다시 들어오지 못하게 한 뒤, 열어 둔 화면과 그 사람이 만든 에이전트 토큰도 끊는다. */
+  async removeMember(email: string) {
+    this.#tokens.removeOf(email);
+    const rooms = this.#members.remove(email);
+    const results = await Promise.allSettled(rooms.map((room) => this.#stub(room).disconnect(email)));
+    for (const result of results) if (result.status === 'rejected') console.error('disconnect failed', result.reason);
   }
 
   create(path: string, editor: string, text = ''): Promise<Result<{ path: string }>> {
@@ -146,8 +175,14 @@ export class Vault extends DurableObject<Env> {
     return room;
   }
 
-  /** 문서를 맡은 편집 서버. room은 이미 열어 둔 화면이 다시 접속할 때 보낸다. */
-  async resolve(path: string, room: string | null): Promise<{ room: string; path: string }> {
+  /** 문서를 맡은 편집 서버. room은 이미 열어 둔 화면이 다시 접속할 때, member는 사이트에서 추가한 사람이 열 때 보낸다. */
+  async resolve(path: string, room: string | null, member?: string): Promise<{ room: string; path: string }> {
+    const target = await this.#resolve(path, room);
+    if (member) this.#members.opened(member, target.room);
+    return target;
+  }
+
+  async #resolve(path: string, room: string | null): Promise<{ room: string; path: string }> {
     if (room) {
       const [known] = this.ctx.storage.sql.exec<{ path: string }>('SELECT path FROM rooms WHERE room = ? AND alias = 0', room).toArray();
       if (known) return { room, path: known.path };

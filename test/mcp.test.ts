@@ -121,7 +121,7 @@ test('토큰이 없거나 끊은 토큰으로는 접속할 수 없다', async ()
   expect(await page.getByLabel('연결 방법').count()).toBe(1);
   expect(await page.getByLabel('연결 방법').isVisible()).toBe(false);
   await page.getByRole('button', { name: '정리봇 연결 끊기' }).click();
-  await page.getByRole('button', { name: '정리봇 연결 끊기' }).click();
+  await page.getByRole('button', { name: '정리봇 정말 끊기' }).click();
   await page.getByText('정리봇 (지안').waitFor({ state: 'detached' });
   expect(await status({ Authorization: `Bearer ${token}` })).toBe(401);
 });
