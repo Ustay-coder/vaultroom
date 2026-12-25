@@ -408,15 +408,23 @@ test('단축키로 바로 저장하고, 저장을 기다리는 동안 창을 닫
   const slow = await startApp({ GITHUB_API_URL: github.url, GITHUB_REPO: 'o/r', GITHUB_TOKEN: 'test-token', SAVE_IDLE_MS: '6000', SAVE_MAX_WAIT_MS: '60000' });
   try {
     const page = await join('지안', path, undefined, slow.url);
+    await page.getByText('저장됨').waitFor();
+    const place = async () => (await page.getByRole('button', { name: '삭제', exact: true }).boundingBox())!.x;
+    const before = await place();
     await typeAfter(page, '처음', ' 하나');
     await page.getByText('닫아도 자동 저장됩니다').waitFor();
+    expect(await place()).toBe(before); // 상태 글이 길어져도 버튼이 옮겨 가지 않는다.
     await page.keyboard.press('Control+s');
     await vi.waitFor(() => expect(github.read(path)).toBe('처음 하나'), { timeout: 3000, interval: 50 });
     await page.getByText('저장됨').waitFor();
 
     await page.keyboard.type(' 둘');
     await page.getByText('닫아도 자동 저장됩니다').waitFor();
-    if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.save.png` });
+    if (process.env['SCREENSHOT']) {
+      await page.screenshot({ path: `${process.env['SCREENSHOT']}.save.png` });
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.screenshot({ path: `${process.env['SCREENSHOT']}.save-phone.png` });
+    }
     await page.context().close();
     pages = pages.filter((each) => each !== page);
     expect(github.read(path)).toBe('처음 하나');
