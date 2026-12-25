@@ -58,11 +58,11 @@ afterEach(async () => {
   pages = [];
 });
 
-async function join(name: string, doc: string, prepare?: (page: Page) => Promise<void>) {
+async function join(name: string, doc: string, prepare?: (page: Page) => Promise<void>, url = app.url) {
   const page = await (await browser.newContext()).newPage();
   await prepare?.(page);
   pages.push(page);
-  await page.goto(`${app.url}/?doc=${encodeURIComponent(doc)}`);
+  await page.goto(`${url}/?doc=${encodeURIComponent(doc)}`);
   await page.getByLabel('이름', { exact: true }).fill(name);
   await page.getByLabel('접속 키').fill(ACCESS_KEY);
   await page.getByRole('button', { name: '들어가기' }).click();
@@ -400,6 +400,38 @@ test('로그인하지 않은 요청과 다른 사이트의 요청을 막는다',
   expect((await fetch(`${app.url}/api/session`, { headers: { cookie: 'vaultroom_session=x.9999999999.00' } })).status).toBe(401);
   expect((await fetch(`${app.url}/api/login`, { method: 'POST', body: JSON.stringify({ name: 'x', key: 'wrong' }) })).status).toBe(401);
   expect((await fetch(`${app.url}/api/login`, { method: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' })).status).toBe(403);
+});
+
+test('단축키로 바로 저장하고, 저장을 기다리는 동안 창을 닫아도 저장된다', async () => {
+  const path = '단축키.md';
+  github.push(path, () => '처음');
+  const slow = await startApp({ GITHUB_API_URL: github.url, GITHUB_REPO: 'o/r', GITHUB_TOKEN: 'test-token', SAVE_IDLE_MS: '6000', SAVE_MAX_WAIT_MS: '60000' });
+  try {
+    const page = await join('지안', path, undefined, slow.url);
+    await page.getByText('저장됨').waitFor();
+    const place = async () => (await page.getByRole('button', { name: '삭제', exact: true }).boundingBox())!.x;
+    const before = await place();
+    await typeAfter(page, '처음', ' 하나');
+    await page.getByText('닫아도 자동 저장됩니다').waitFor();
+    expect(await place()).toBe(before); // 상태 글이 길어져도 버튼이 옮겨 가지 않는다.
+    await page.keyboard.press('Control+s');
+    await vi.waitFor(() => expect(github.read(path)).toBe('처음 하나'), { timeout: 3000, interval: 50 });
+    await page.getByText('저장됨').waitFor();
+
+    await page.keyboard.type(' 둘');
+    await page.getByText('닫아도 자동 저장됩니다').waitFor();
+    if (process.env['SCREENSHOT']) {
+      await page.screenshot({ path: `${process.env['SCREENSHOT']}.save.png` });
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.screenshot({ path: `${process.env['SCREENSHOT']}.save-phone.png` });
+    }
+    await page.context().close();
+    pages = pages.filter((each) => each !== page);
+    expect(github.read(path)).toBe('처음 하나');
+    await eventually(() => expect(github.read(path)).toBe('처음 하나 둘'));
+  } finally {
+    await slow.stop();
+  }
 });
 
 // 앱을 다시 띄우므로 마지막에 둔다.

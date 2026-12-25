@@ -18,6 +18,7 @@ import { imageUpload, setupImageButton } from './images.ts';
 import { setupSearch } from './search.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const COLORS = ['#c2410c', '#0f766e', '#7c3aed', '#be185d', '#1d4ed8', '#4d7c0f'];
 
 async function start() {
@@ -114,6 +115,13 @@ function open(path: string, name: string, docs: Docs, folder: string) {
   $('#rename').onclick = () => docs.askRename(path);
   $('#delete').onclick = () => docs.askDelete(path);
   $('#save').onclick = () => send('save');
+  $('#save').title = isMac ? '⌘S' : 'Ctrl S';
+  window.addEventListener('keydown', (event) => {
+    // 한글 입력 중에는 key가 'ㄴ'이라서 자판의 자리로 본다.
+    if (event.code !== 'KeyS' || event.shiftKey || event.altKey || !(isMac ? event.metaKey : event.ctrlKey)) return;
+    event.preventDefault(); // 브라우저의 페이지 저장 창을 막는다.
+    if (!event.repeat) send('save');
+  });
   $('#removed button').onclick = () => send('restore');
   $('#conflict > button').onclick = () => send('dismiss-conflict');
   render();
@@ -178,7 +186,7 @@ function renderStatus(room: RoomStatus | null, connected: boolean) {
       ? '불러오는 중'
       : room.isNew && save.kind === 'saved'
         ? '아직 없는 문서입니다. 글을 쓰면 만들어집니다.'
-        : { saved: '저장됨', dirty: '저장 대기 중', saving: '저장하는 중', removed: '저장 안 됨', error: `저장소 오류: ${save.kind === 'error' ? save.message : ''}` }[save.kind];
+        : { saved: '저장됨', dirty: '닫아도 자동 저장됩니다', saving: '저장하는 중', removed: '저장 안 됨', error: `저장소 오류: ${save.kind === 'error' ? save.message : ''}` }[save.kind];
   // 저장소에 있는 문서만 지울 수 있다.
   $('#delete').hidden = !save || room!.isNew || save.kind === 'removed';
   $('#removed').hidden = save?.kind !== 'removed';
