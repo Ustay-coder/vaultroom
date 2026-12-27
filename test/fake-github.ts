@@ -19,6 +19,7 @@ export async function startFakeGitHub(files: Record<string, string>) {
   const trees = new Map<string, Files>();
   const pending = new Map<string, { tree: string; parent: string; message: string }>();
   const commits: { path: string; message: string }[] = [];
+  const log: { sha: string; message: string; author: string; date: string }[] = [];
   let down = false;
   let beforeRefUpdate: (() => void) | null = null;
   /** 글이 아닌 파일은 이름표만 store에 두고 내용은 여기 둔다. */
@@ -30,10 +31,14 @@ export async function startFakeGitHub(files: Record<string, string>) {
     blobs.set(id, text);
     return id;
   };
+  const record = (message: string, author: string) => log.push({ sha: head, message, author, date: new Date().toISOString() });
+  /** 그 커밋에서 파일이 바로 앞 커밋과 달라졌는지. */
+  const touched = (i: number, path: string) => history.get(log[i]!.sha)!.get(path) !== history.get(log[i - 1]?.sha ?? 'c0')!.get(path);
   const advance = (path: string, message: string) => {
     head = `c${++count}`;
     history.set(head, new Map(store));
     commits.push({ path, message });
+    record(message, message === 'external' ? '외부 사람' : '토큰 주인');
   };
 
   const server = createServer(async (req, res) => {
@@ -52,8 +57,15 @@ export async function startFakeGitHub(files: Record<string, string>) {
     const route = url.pathname.replace('/repos/o/r', '');
     if (route === '/branches/main') return send(200, {});
     if (route === '/commits') {
-      const path = url.searchParams.get('path');
-      return send(200, commits.filter((c) => c.path === path).toReversed().map((c) => ({ commit: { message: c.message } })));
+      const path = url.searchParams.get('path')!;
+      const from = url.searchParams.get('sha')!;
+      const end = from === 'main' ? log.length : log.findIndex((c) => c.sha === from) + 1;
+      const found = log.map((c, i) => ({
+        sha: c.sha,
+        parents: [{ sha: log[i - 1]?.sha ?? 'c0' }],
+        commit: { message: c.message, author: { name: c.author, date: c.date } },
+      }));
+      return send(200, found.filter((_, i) => i < end && touched(i, path)).toReversed());
     }
     if (route === '/git/ref/heads/main') {
       if (req.headers['if-none-match'] === `"${head}"`) return send(304);
@@ -89,6 +101,7 @@ export async function startFakeGitHub(files: Record<string, string>) {
       head = input.sha;
       history.set(head, new Map(store));
       commits.push({ path: '', message: commit.message });
+      record(commit.message, '토큰 주인');
       return send(200, {});
     }
 

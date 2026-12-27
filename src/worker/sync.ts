@@ -1,6 +1,6 @@
 import type * as Y from 'yjs';
 import { mergeRemote } from '../shared/merge.ts';
-import type { Conflict } from '../shared/protocol.ts';
+import type { Conflict, Edit } from '../shared/protocol.ts';
 import type { RemoteDoc } from './github.ts';
 
 /** 웹 편집기와 저장소가 마지막으로 일치한 내용. 줄바꿈은 LF로 맞춰 둔다. */
@@ -17,6 +17,8 @@ export interface SyncState {
   removed: boolean;
   editors: string[];
   conflict: Conflict | null;
+  /** 저장된 내용을 마지막으로 고친 일. sha가 base와 다르면 지난 내용의 것이다. */
+  edit: (Edit & { sha: string }) | null;
 }
 
 export const initialSyncState = (): SyncState => ({
@@ -26,6 +28,7 @@ export const initialSyncState = (): SyncState => ({
   removed: false,
   editors: [],
   conflict: null,
+  edit: null,
 });
 
 const toLF = (text: string) => text.replace(/\r\n?/g, '\n');
@@ -99,6 +102,7 @@ export async function syncDoc(
     }
     if (result !== 'stale') {
       state.base = { text: next, sha: result.sha };
+      state.edit = { sha: result.sha, names: editors, at: Date.now() };
       state.attempts = [];
       persist();
       return;

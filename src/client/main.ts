@@ -17,6 +17,7 @@ import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
 import { listTab } from './lists.ts';
 import { setupSearch } from './search.ts';
+import { showEdit } from './edited.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -103,6 +104,7 @@ function open(path: string, name: string, docs: Docs, folder: string) {
       void docs.refresh();
     }
     render();
+    showEdit(room.edit);
   };
   provider.on('status', render);
   provider.awareness.on('change', () => renderPeople(provider));

@@ -11,10 +11,11 @@ import {
   MESSAGE_STATUS,
   MESSAGE_SYNC,
   type Command,
+  type Edit,
   type RoomStatus,
   type SaveState,
 } from '../shared/protocol.ts';
-import { configOf, GitHubDoc, MAX_BYTES, RemoteError, type RemoteDoc } from './github.ts';
+import { configOf, GitHubDoc, MAX_BYTES, RemoteError } from './github.ts';
 import { initialSyncState, restoreRemoved, syncDoc, type SyncState } from './sync.ts';
 import type { Env } from './index.ts';
 
@@ -55,13 +56,14 @@ export class DocRoom extends DurableObject<Env> {
   /** 이 편집 서버의 id. 문서 이름이 바뀌어도 그대로다. */
   #room = '';
   #loaded = false;
-  #remote: RemoteDoc | null = null;
+  #remote: GitHubDoc | null = null;
   #save: SaveState = { kind: 'saved' };
   #running: Promise<void> = Promise.resolve();
   #lastEdit = 0;
   #dirtySince = 0;
   #failures = 0;
   #updates = 0;
+  #findingEdit = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -70,7 +72,8 @@ export class DocRoom extends DurableObject<Env> {
     this.#path = this.#meta<string>('path');
     this.#loaded = this.#path !== null;
     this.#room = this.#meta<string>('room') ?? '';
-    this.#sync = this.#loadSync() ?? initialSyncState();
+    // 전에 저장한 상태에 없던 항목은 처음 값으로 둔다.
+    this.#sync = { ...initialSyncState(), ...this.#loadSync() };
     this.#loadDoc();
     if (this.#dirty) this.#save = { kind: 'dirty' };
     if (this.#sync.removed) this.#save = { kind: 'removed' };
@@ -283,12 +286,38 @@ export class DocRoom extends DurableObject<Env> {
       if (!this.#dirty) this.#dirtySince = 0;
       this.#setSave({ kind: this.#sync.removed ? 'removed' : this.#dirty ? 'dirty' : 'saved' });
       this.#compact();
+      this.ctx.waitUntil(this.#findEdit());
     } catch (error) {
       this.#failures++;
       if (!(error instanceof RemoteError)) console.error('sync failed', error);
       this.#setSave({ kind: 'error', message: describe(error) });
       throw error;
     }
+  }
+
+  /** 밖에서 고친 내용이면 누가 언제 고쳤는지 저장소 기록에서 찾는다. 문서를 여는 일을 늦추지 않게 따로 돌고, 실패하면 다음에 맞출 때 다시 찾는다. */
+  async #findEdit() {
+    const sha = this.#sync.base?.sha;
+    if (!sha || sha === this.#sync.edit?.sha || this.#findingEdit) return;
+    this.#findingEdit = true;
+    try {
+      const edit = await this.#remote!.lastEdit();
+      if (!edit || sha !== this.#sync.base?.sha) return;
+      this.#sync.edit = { ...edit, sha };
+      this.#persistSync();
+      this.#announce();
+    } catch (error) {
+      if (!(error instanceof RemoteError)) console.error('finding the last edit failed', error);
+    } finally {
+      this.#findingEdit = false;
+    }
+  }
+
+  get #edit(): Edit | null {
+    if (this.#sync.removed) return null;
+    if (this.#dirty && this.#sync.editors.length) return { names: this.#sync.editors, at: null };
+    const { edit, base } = this.#sync;
+    return edit && edit.sha === base?.sha ? { names: edit.names, at: edit.at } : null;
   }
 
   #onUpdate(update: Uint8Array, origin: unknown) {
@@ -300,13 +329,15 @@ export class DocRoom extends DurableObject<Env> {
     if (!(origin instanceof WebSocket || origin instanceof AgentEdit)) return;
 
     const { name } = origin instanceof AgentEdit ? origin : (origin.deserializeAttachment() as Connection);
-    if (name && !this.#sync.editors.includes(name)) {
+    const joined = !!name && !this.#sync.editors.includes(name);
+    if (joined) {
       this.#sync.editors.push(name);
       this.#persistSync();
     }
     this.#lastEdit = Date.now();
     this.#dirtySince ||= this.#lastEdit;
     if (this.#save.kind === 'saved') this.#setSave({ kind: 'dirty' });
+    else if (joined) this.#announce();
     this.ctx.waitUntil(this.#schedule(Number(this.env.SAVE_IDLE_MS)));
   }
 
@@ -329,7 +360,7 @@ export class DocRoom extends DurableObject<Env> {
 
   #statusMessage() {
     const isNew = this.#loaded && !this.#sync.base && !this.#sync.removed;
-    const status: RoomStatus = { room: this.#room, path: this.#path ?? '', isNew, save: this.#save, conflict: this.#sync.conflict };
+    const status: RoomStatus = { room: this.#room, path: this.#path ?? '', isNew, save: this.#save, conflict: this.#sync.conflict, edit: this.#edit };
     return message(MESSAGE_STATUS, (e) => encoding.writeVarString(e, JSON.stringify(status)));
   }
 
