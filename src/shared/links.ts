@@ -14,6 +14,11 @@ export class FileIndex {
     }
   }
 
+  /** 볼트에 있는 모든 파일. */
+  paths(): string[] {
+    return [...this.#byPath.values()];
+  }
+
   exact(path: string): string | null {
     return this.#byPath.get(pathKey(path)) ?? this.#byPath.get(pathKey(`${path}.md`)) ?? null;
   }
@@ -109,6 +114,12 @@ export function rewriteLinks(
       const next = keepExtension(name, relative ? relativePath(newSource, moved(old), name.startsWith('./')) : (name.startsWith('/') ? '/' : '') + moved(old));
       return open + (bracket ? `<${next}${suffix}>` : encode(next) + suffix);
     });
+}
+
+/** source 문서에서 path를 가리키는 가장 짧은 위키 링크의 이름. 링크로 쓸 수 없는 이름이면 null. */
+export function linkName(path: string, source: string, files: FileIndex): string | null {
+  const name = wikiTarget('', path, source, files);
+  return /[[\]|#^]/.test(name) ? null : name;
 }
 
 function wikiTarget(name: string, path: string, source: string, after: FileIndex): string {
