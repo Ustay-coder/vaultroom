@@ -61,14 +61,15 @@ function createServer(env: Env, editor: string) {
     'search_docs',
     {
       title: '문서 검색',
-      description: '문서 이름과 내용에서 찾습니다. 띄어 쓴 낱말이 모두 든 문서를 50개까지 줍니다. 커밋된 내용만 찾습니다.',
+      description: '문서 이름과 내용에서 찾습니다. 띄어 쓴 낱말이 모두 든 문서를 50개까지 줍니다. 이름에 날짜가 있으면 최신 문서가 먼저입니다. 커밋된 내용만 찾습니다.',
       inputSchema: z.object({ query: z.string().min(1) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ query }) => {
-      const { found, state } = await vault.search(query);
+      const { found, total, state } = await vault.search(query);
+      const more = found.length < total ? `\n\n모두 ${total}개 가운데 ${found.length}개입니다. 낱말을 더 넣어 좁혀 주세요.` : '';
       const note = state === 'ready' ? '' : '\n\n아직 읽지 못한 문서가 있어 결과가 빠졌을 수 있습니다. 잠시 뒤 다시 찾아보세요.';
-      return done((found.map(({ path, excerpt }) => (excerpt ? `${path}\n  ${excerpt}` : path)).join('\n') || '찾은 문서가 없습니다.') + note);
+      return done((found.map(({ path, excerpt }) => (excerpt ? `${path}\n  ${excerpt}` : path)).join('\n') || '찾은 문서가 없습니다.') + more + note);
     },
   );
 
