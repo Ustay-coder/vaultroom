@@ -8,7 +8,7 @@ import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 import { isDocPath, isInside, titleOf } from '../shared/path.ts';
-import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus } from '../shared/protocol.ts';
+import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus, type SaveState } from '../shared/protocol.ts';
 import { findHash, linkTarget } from '../shared/links.ts';
 import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
@@ -21,6 +21,8 @@ import { showEdit } from './edited.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+/** 이만큼 지나도 문서가 안 열리면 빈 화면으로 오해하지 않게 알린다. */
+const SLOW_MS = 5_000;
 const COLORS = ['#c2410c', '#0f766e', '#7c3aed', '#be185d', '#1d4ed8', '#4d7c0f'];
 
 async function start() {
@@ -35,15 +37,33 @@ async function start() {
   setupSearch(folder);
   setupAgents();
   if (admin) setupMembers();
+  showOpening('문서를 불러오는 중입니다.');
+  const slow = window.setTimeout(() => showOpening('문서를 불러오는 데 오래 걸리고 있습니다.', KEPT), SLOW_MS);
   const docs = await showDocs(folder);
   const asked = new URLSearchParams(location.search).get('doc');
   // 목록을 못 읽었으면 기본 문서가 없다고 단정하지 않는다.
   if (asked === null && docs.has(defaultDoc) === false) {
+    clearTimeout(slow);
+    $('#opening').hidden = true;
     $('#empty').hidden = false;
     for (const id of ['#rename', '#image', '#save']) $(id).hidden = true;
     return;
   }
-  open(asked ?? defaultDoc, name, docs, folder);
+  open(asked ?? defaultDoc, name, docs, folder, () => clearTimeout(slow));
+}
+
+const KEPT = '저장된 글은 지워지지 않았습니다. 계속 다시 불러오고 있고, 연결되면 저절로 열립니다.';
+
+/** 문서를 열기 전 본문 자리에 보여 주는 안내. */
+function showOpening(title: string, help = '', detail = '') {
+  const section = $('#opening');
+  section.hidden = false;
+  section.classList.toggle('problem', help !== '' || detail !== '');
+  for (const [selector, text] of [['strong', title], ['p', help], ['small', detail]] as const) {
+    const element = section.querySelector(selector)!;
+    // 다시 시도할 때마다 화면 낭독기가 같은 안내를 되풀이해 읽지 않게 한다.
+    if (element.textContent !== text) element.textContent = text;
+  }
 }
 
 const LOGIN_ERRORS: Record<string, string> = {
@@ -75,8 +95,12 @@ function showLogin(kind: string) {
   });
 }
 
-function open(path: string, name: string, docs: Docs, folder: string) {
-  if (!isDocPath(path) || !isInside(path, folder)) return void (document.body.textContent = '열 수 없는 문서 경로입니다.');
+/** settled는 문서가 열렸거나 못 여는 이유를 알았을 때 부른다. */
+function open(path: string, name: string, docs: Docs, folder: string, settled: () => void) {
+  if (!isDocPath(path) || !isInside(path, folder)) {
+    settled();
+    return void (document.body.textContent = '열 수 없는 문서 경로입니다.');
+  }
   const showPath = () => {
     document.title = titleOf(path);
     $('#title').textContent = path.slice(folder.length).replace(/\.md$/, '');
@@ -91,7 +115,19 @@ function open(path: string, name: string, docs: Docs, folder: string) {
   provider.awareness.setLocalStateField('user', { name, color, colorLight: `${color}33` });
 
   let room: RoomStatus | null = null;
-  const render = () => renderStatus(room, provider.wsconnected);
+  let opened = false;
+  let problem: SaveError | null = null;
+  const render = () => {
+    const save = room?.save;
+    // 장애 중에 다시 저장해 보는 동안에는 안내를 그대로 둔다.
+    if (save?.kind === 'error') problem = save;
+    else if (save?.kind !== 'saving') problem = null;
+    renderStatus(room, provider.wsconnected, opened, problem);
+    if (opened || !problem) return;
+    settled();
+    if (problem.retry) showOpening('저장소에 연결하지 못해 문서를 아직 열지 못했습니다.', KEPT, problem.message);
+    else showOpening('이 문서는 여기에서 열 수 없습니다.', '', problem.message);
+  };
   provider.messageHandlers[MESSAGE_STATUS] = (_, decoder) => {
     room = JSON.parse(decoding.readVarString(decoder)) as RoomStatus;
     // 다시 접속할 때 이름이 바뀐 뒤라도 같은 문서로 가게 한다.
@@ -132,6 +168,10 @@ function open(path: string, name: string, docs: Docs, folder: string) {
 
   // 원본을 받기 전에는 편집기를 만들지 않는다. 빈 문서에 쓴 글이 원본과 섞이는 일을 막는다.
   provider.once('sync', () => {
+    opened = true;
+    settled();
+    $('#opening').hidden = true;
+    render();
     const resolve = (link: Link) => {
       const target = linkTarget(link, path, docs.files());
       // 보여 주지 않는 폴더의 문서는 만들 수도 없다.
@@ -185,17 +225,30 @@ function decodeHash(hash: string) {
   }
 }
 
-function renderStatus(room: RoomStatus | null, connected: boolean) {
+type SaveError = Extract<SaveState, { kind: 'error' }>;
+
+function renderStatus(room: RoomStatus | null, connected: boolean, opened: boolean, problem: SaveError | null) {
   const save = room?.save;
-  $('#status').textContent = !connected && save?.kind !== 'error'
-    ? '연결 중입니다. 쓴 내용은 연결되면 전송됩니다.'
-    : !save
-      ? '불러오는 중'
-      : room.isNew && save.kind === 'saved'
-        ? '아직 없는 문서입니다. 글을 쓰면 만들어집니다.'
-        : { saved: '저장됨', dirty: '닫아도 자동 저장됩니다', saving: '저장하는 중', removed: '저장 안 됨', error: `저장소 오류: ${save.kind === 'error' ? save.message : ''}` }[save.kind];
+  const SAVE = { saved: '저장됨', dirty: '닫아도 자동 저장됩니다', saving: '저장하는 중', removed: '저장 안 됨', error: '저장소 오류' };
+  const statusText = () => {
+    if (!opened) return problem ? '문서를 열지 못함' : '불러오는 중';
+    if (!connected) return '연결 중입니다. 쓴 내용은 연결되면 전송됩니다.';
+    if (!room) return '불러오는 중';
+    if (problem) return SAVE.error;
+    return room.isNew && room.save.kind === 'saved' ? '아직 없는 문서입니다. 글을 쓰면 만들어집니다.' : SAVE[room.save.kind];
+  };
+  $('#status').textContent = statusText();
+  // 서버와도 끊겼으면 지금 쓰는 글이 보관된다고 말할 수 없다.
+  const outage = opened && connected ? problem : null;
+  $('#outage').hidden = !outage;
+  if (outage) {
+    $('#outage p').textContent = outage.retry
+      ? '저장소에 연결하지 못하고 있습니다. 계속 쓰셔도 됩니다. 쓴 글은 서버에 보관했다가 연결되면 저절로 저장합니다.'
+      : '저장소에 저장하지 못하고 있습니다. 쓴 글은 서버에 보관돼 있습니다. 아래 이유를 해결하면 저장됩니다.';
+    $('#outage small').textContent = outage.message;
+  }
   // 저장소에 있는 문서만 지울 수 있다.
-  $('#delete').hidden = !save || room!.isNew || save.kind === 'removed';
+  $('#delete').hidden = !opened || !save || room!.isNew || save.kind === 'removed';
   $('#removed').hidden = save?.kind !== 'removed';
   $('#conflict').hidden = !room?.conflict;
   $('#conflict-web').textContent = room?.conflict?.web ?? '';

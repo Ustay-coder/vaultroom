@@ -15,7 +15,7 @@ import {
   type RoomStatus,
   type SaveState,
 } from '../shared/protocol.ts';
-import { configOf, GitHubDoc, MAX_BYTES, RemoteError } from './github.ts';
+import { configOf, GitHubDoc, MAX_BYTES, RemoteError, UnsupportedError } from './github.ts';
 import { initialSyncState, restoreRemoved, syncDoc, type SyncState } from './sync.ts';
 import type { Env } from './index.ts';
 
@@ -290,7 +290,7 @@ export class DocRoom extends DurableObject<Env> {
     } catch (error) {
       this.#failures++;
       if (!(error instanceof RemoteError)) console.error('sync failed', error);
-      this.#setSave({ kind: 'error', message: describe(error) });
+      this.#setSave({ kind: 'error', message: describe(error), retry: !(error instanceof UnsupportedError) });
       throw error;
     }
   }

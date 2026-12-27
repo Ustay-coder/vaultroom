@@ -26,6 +26,9 @@ export interface RemoteDoc {
 
 export class RemoteError extends Error {}
 
+/** 저장소는 멀쩡하지만 이 앱이 다룰 수 없다. 기다려도 풀리지 않는다. */
+export class UnsupportedError extends RemoteError {}
+
 export interface GitHubConfig {
   api: string;
   token: string;
@@ -77,10 +80,10 @@ export class GitHubDoc implements RemoteDoc {
     if (!res.ok) throw new RemoteError(`GitHub에서 문서를 읽지 못했습니다 (${res.status})`);
     const body = await res.json<{ type?: string; encoding?: string; content?: string; sha: string }>();
     if (body.type !== 'file' || body.encoding !== 'base64' || body.content === undefined) {
-      throw new RemoteError('1MB가 넘거나 일반 파일이 아닌 문서는 열 수 없습니다');
+      throw new UnsupportedError('1MB가 넘거나 일반 파일이 아닌 문서는 열 수 없습니다');
     }
     const text = decodeBase64(body.content);
-    if (text === null) throw new RemoteError('UTF-8이 아닌 문서는 열 수 없습니다');
+    if (text === null) throw new UnsupportedError('UTF-8이 아닌 문서는 열 수 없습니다');
     const file = { text, sha: body.sha };
     const etag = res.headers.get('etag');
     this.#cached = etag ? { etag, file } : null;
@@ -89,7 +92,7 @@ export class GitHubDoc implements RemoteDoc {
 
   async write(save: SaveRequest) {
     const bytes = new TextEncoder().encode(save.text);
-    if (bytes.length > MAX_BYTES) throw new RemoteError('문서가 1MB를 넘어 저장할 수 없습니다');
+    if (bytes.length > MAX_BYTES) throw new UnsupportedError('문서가 1MB를 넘어 저장할 수 없습니다');
     const editors = save.editors.length ? `편집: ${save.editors.join(', ')}\n\n` : '';
     const res = await githubRequest(this.config, this.#contents(), {
       method: 'PUT',

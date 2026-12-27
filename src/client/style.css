@@ -36,6 +36,13 @@ header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; a
 #upload-note.error { color: var(--error); }
 .notice { margin: 12px auto 0; max-width: 760px; padding: 12px 16px; background: var(--notice); border-radius: 8px; }
 .notice p { margin: 0 0 8px; }
+.notice small, #opening small { color: var(--quiet); font-size: 13px; }
+.notice small:empty, #opening :empty { display: none; }
+#opening { max-width: 760px; margin: 0 auto; padding: 24px 20px; animation: appear 0s 0.4s backwards; }
+#opening.problem { margin-top: 12px; padding: 16px; background: var(--notice); border-radius: 8px; animation: none; }
+#opening p { margin: 6px 0; }
+#editor:empty { padding: 0; }
+@keyframes appear { from { visibility: hidden; } }
 .notice pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
 #app { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
 header { grid-column: 1 / -1; }
@@ -45,6 +52,7 @@ header { grid-column: 1 / -1; }
 #search { display: flex; justify-content: space-between; margin-bottom: 8px; color: var(--quiet); }
 #search kbd { font: inherit; font-size: 13px; }
 #list-note { margin: 8px 4px; color: var(--quiet); font-size: 13px; }
+#list-note.problem { padding: 10px 12px; border-radius: 8px; background: var(--notice); color: var(--ink); }
 #list-note:empty, #name-error:empty, #delete-error:empty, #name-help:empty { display: none; }
 #tree ul { list-style: none; margin: 0; padding: 0; }
 #tree ul ul { padding-left: 14px; }

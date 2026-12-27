@@ -34,6 +34,7 @@ function createServer(env: Env, editor: string) {
     const list = await vault.list();
     if (!list.ok) return { error: list.message };
     const path = new FileIndex(list.files.filter(isDocPath)).find(asked, '');
+    if (!path && list.stale) return { error: `저장소에 연결하지 못해 '${asked}' 문서가 있는지 확인하지 못했습니다. 잠시 뒤 다시 해 주세요` };
     if (!path) return { error: `'${asked}' 문서가 없습니다. list_docs나 search_docs로 경로를 확인하세요` };
     const target = await vault.resolve(path, null);
     return { path: target.path, id: target.room, room: env.DOC_ROOM.getByName(roomName(env, target.room)) };
@@ -51,9 +52,10 @@ function createServer(env: Env, editor: string) {
       const list = await vault.list();
       if (!list.ok) return failed(list.message);
       const docs = list.files.filter((path) => isDocPath(path) && path.normalize('NFC').startsWith(folderPrefix(folder ?? '')));
-      if (!docs.length) return done('문서가 없습니다.');
+      const note = list.stale ? '\n\n저장소에 연결하지 못해 마지막으로 읽은 목록입니다. 최신이 아닐 수 있습니다.' : '';
+      if (!docs.length) return done(`문서가 없습니다.${note}`);
       const more = docs.length > MAX_LISTED ? `\n\n모두 ${docs.length}개 가운데 ${MAX_LISTED}개입니다. folder로 좁혀 주세요.` : '';
-      return done(docs.slice(0, MAX_LISTED).join('\n') + more);
+      return done(docs.slice(0, MAX_LISTED).join('\n') + more + note);
     },
   );
 
