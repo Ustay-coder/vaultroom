@@ -473,7 +473,7 @@ test('목록에서 Tab을 누르면 들여 쓰고 이어 친 글이 남으며, �
   const path = '들여쓰기.md';
   github.push(path, () => '보통 글\n\n- 가\n- 나\n');
   const page = await join('지안', path);
-  const focused = () => page.locator('.cm-editor.cm-focused').isVisible();
+  const focused = () => page.locator('.cm-content:focus').isVisible();
   await editor(page).waitFor();
   await typeAfter(page, '나', '');
   await page.keyboard.press('Enter');
