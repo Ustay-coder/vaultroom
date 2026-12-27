@@ -1,5 +1,5 @@
-import { folderPrefix } from '../shared/path.ts';
-import { searchTerms, type Found, type SearchResult } from '../shared/search.ts';
+import { folderPrefix, titleOf } from '../shared/path.ts';
+import { nameDate, plainText, searchTerms, type Found, type SearchResult } from '../shared/search.ts';
 import { isReadableDoc, READ_BATCH, type GitHubRepo, type Tree } from './repo.ts';
 
 const MAX_RESULTS = 50;
@@ -60,29 +60,46 @@ export class SearchIndex {
     this.refresh();
     const terms = searchTerms(query);
     return {
-      found: terms.length ? this.#match(terms) : [],
+      ...(terms.length ? this.#match(terms) : { found: [], total: 0 }),
       // 처음 읽을 때만 기다리게 한다. 그 뒤의 확인은 화면에 알릴 일이 아니다.
       state: this.#failed ? 'failed' : this.#running && this.#left !== 0 ? 'reading' : 'ready',
       left: this.#left ?? 0,
     };
   }
 
-  #match(terms: string[]): Found[] {
+  /** 이름에 든 낱말이 많은 것부터, 그 안에서는 이름의 날짜가 최신인 것부터 준다. */
+  #match(terms: string[]): { found: Found[]; total: number } {
     const has = (column: string) => `instr(${column}, ?) > 0`;
     const where = terms.map(() => `(${has('name')} OR ${has('lower(text)')})`).join(' AND ');
     const inName = terms.map(() => `(${has('name')})`).join(' + ');
     const first = terms.map(() => 'nullif(instr(lower(text), ?), 0)').join(', ');
-    return this.#sql
-      .exec<{ path: string; at: number; excerpt: string }>(
-        `SELECT path, at, CASE WHEN at > 0 THEN substr(text, max(1, at - 40), 200) ELSE '' END AS excerpt
-         FROM (SELECT path, name, text, ${inName} AS named, coalesce(${first}, 0, 0) AS at FROM docs WHERE ${where})
-         ORDER BY named DESC, name LIMIT ${MAX_RESULTS}`,
+    const all = this.#sql
+      .exec<{ path: string; named: number; at: number }>(
+        `SELECT path, ${inName} AS named, coalesce(${first}, 0, 0) AS at FROM docs WHERE ${where} ORDER BY name`,
         ...terms,
         ...terms,
         ...terms.flatMap((term) => [term, term]),
       )
       .toArray()
-      .map(({ path, at, excerpt }) => ({ path, excerpt: (at > 41 ? '…' : '') + excerpt.replace(/\s+/g, ' ').trim() }));
+      .map((doc) => ({ ...doc, date: nameDate(titleOf(doc.path)) }))
+      .sort((a, b) => b.named - a.named || (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
+    return { found: all.slice(0, MAX_RESULTS).map(({ path, at }) => ({ path, excerpt: at ? this.#excerpt(path, at, terms) : '' })), total: all.length };
+  }
+
+  #excerpt(path: string, at: number, terms: string[]): string {
+    // 기호를 빼면 짧아지고 앞이 잘린 링크가 남을 수 있어 넉넉히 읽은 다음 자른다.
+    const from = Math.max(1, at - 200);
+    const { text } = this.#sql.exec<{ text: string }>('SELECT substr(text, ?, 800) AS text FROM docs WHERE path = ?', from, path).one();
+    const find = (value: string) => {
+      const lower = value.toLowerCase();
+      return lower.indexOf(terms.find((term) => lower.includes(term)) ?? '\0');
+    };
+    const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
+    // 링크 주소처럼 빠지는 자리에서 찾았으면 찾은 낱말이 보이게 원문을 준다.
+    const plain = flat(plainText(text));
+    const shown = find(plain) >= 0 ? plain : flat(text);
+    const start = Math.max(0, find(shown) - 40);
+    return (from > 1 || start ? '…' : '') + shown.slice(start, start + 200).trim();
   }
 
   async #update() {

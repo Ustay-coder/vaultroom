@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { searchTerms, splitMatches, type SearchResult } from '../src/shared/search.ts';
+import { nameDate, plainText, searchTerms, splitMatches, type SearchResult } from '../src/shared/search.ts';
 import { ACCESS_KEY, startApp } from './app.ts';
 import { startFakeGitHub } from './fake-github.ts';
 
@@ -17,6 +17,10 @@ beforeAll(async () => {
     '회사/인사/면접.md': `# 면접\n\n${'앞 글. '.repeat(30)}채용 담당자가 Slack으로 알린다. 100%_확실\n`,
     [`회사/${'맥 이름'.normalize('NFD')}.md`]: '조합형 이름과 내용'.normalize('NFD'),
     ...Object.fromEntries(Array.from({ length: 120 }, (_, n) => [`회사/기록/${n}.md`, `기록 ${n}번`])),
+    '회사/주간/2026-12-07 주간회의.md': '# 주간회의\n\n- [ ] **예산표** 확인\n',
+    '회사/주간/20261221 주간회의.md': '| 항목 | 값 |\n| --- | --- |\n| [[재무/예산표|올해 예산표]] | ==확정== |\n',
+    '회사/주간/2026-12-14 주간회의.md': `${'앞 글. '.repeat(30)}[표](https://example.com/예산표)\n`,
+    '회사/주간/주간회의 안내.md': '예산표',
     '회사/그림.png': '채용',
     '개인/비밀.md': '채용 비밀',
   });
@@ -54,6 +58,17 @@ test('이름과 내용에서 낱말이 모두 든 문서를 찾고, 이름에 �
   expect((await search('slack')).found[0]!.excerpt).toMatch(/^….*채용 담당자가 Slack으로/);
 });
 
+test('이름에 날짜가 든 문서는 최신부터, 미리보기는 기호 없이 보여 준다', async () => {
+  const { found, total } = await search('주간회의 예산표');
+  expect(total).toBe(4);
+  expect(found.map(({ path, excerpt }) => [path.split('/').at(-1), excerpt])).toEqual([
+    ['20261221 주간회의.md', '항목 값 올해 예산표 확정'],
+    ['2026-12-14 주간회의.md', expect.stringMatching(/^….*예산표\)$/)],
+    ['2026-12-07 주간회의.md', '주간회의 예산표 확인'],
+    ['주간회의 안내.md', '예산표'],
+  ]);
+});
+
 test('저장소에서 바뀌고 지워지고 생긴 문서를 다시 읽는다', async () => {
   github.push('회사/기록/1.md', () => '새로 쓴 낱말');
   github.push('회사/새 글.md', () => '새로 생긴 낱말');
@@ -73,6 +88,9 @@ test('단축키로 열고 키보드로 골라 문서를 연다', async () => {
   await eventually(async () => expect(await results.count()).toBe(2));
   expect(await results.nth(1).locator('mark').allTextContents()).toEqual(['채용']);
   if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'] });
+  await input.fill('기록');
+  await page.getByText(/찾은 문서 1\d\d개 가운데 50개만 보입니다/).waitFor();
+  expect(await results.count()).toBe(50);
   await input.fill('없는말');
   await page.getByText('찾은 문서가 없습니다').waitFor();
   await input.fill('채용');
@@ -80,6 +98,16 @@ test('단축키로 열고 키보드로 골라 문서를 연다', async () => {
   await input.press('Enter');
   await page.getByLabel('문서 내용').getByText('봄에 두 명').waitFor();
   expect(new URL(page.url()).searchParams.get('doc')).toBe('회사/인사/채용 계획.md');
+});
+
+test('이름에 적힌 여러 꼴의 날짜를 읽는다', () => {
+  expect(['2026-12-07 회의', '회의 2026.1.5', '20261207_1', '261207 회의', '202612 정산', '2026년 3월 2일', '2026-12 정산'].map(nameDate)).toEqual(['20261207', '20260105', '20261207', '20261207', '20261200', '20260302', '20261200']);
+  expect(['회의', '2026 계획', '2026-123', '제품 123456', '20269999'].map(nameDate)).toEqual(['', '', '', '', '']);
+});
+
+test('글은 남기고 마크다운 기호만 뺀다', () => {
+  expect(plainText('# 제목\n> [!info] 안내\n> - [x] [[가/나|나]] `코드`\n1. [글](나.md) *기울임* 3 * 4 * 5')).toBe('제목\n 안내\n나 코드\n글 기울임 3 * 4 * 5');
+  expect(plainText('snake_case__name a|b C# 5 > 3')).toBe('snake_case__name a|b C# 5 > 3');
 });
 
 test('찾은 낱말만 굵게 나눈다', () => {

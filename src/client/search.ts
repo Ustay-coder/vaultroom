@@ -16,16 +16,18 @@ export function setupSearch(top: string) {
   let timer = 0;
   let turn = 0;
 
-  const show = ({ found, state, left }: SearchResult, terms: string[]) => {
+  const show = ({ found, total, state, left }: SearchResult, terms: string[]) => {
     list.replaceChildren(...found.map((item) => row(item, terms, top)));
     note.textContent =
       state === 'failed'
         ? '일부 문서를 읽지 못했습니다. 결과가 빠졌을 수 있습니다.'
         : state === 'reading'
           ? `문서를 읽는 중입니다. 결과가 더 나올 수 있습니다.${left ? ` (남은 문서 ${left}개)` : ''}`
-          : found.length
-            ? ''
-            : '찾은 문서가 없습니다.';
+          : found.length < total
+            ? `찾은 문서 ${total.toLocaleString('ko')}개 가운데 ${found.length}개만 보입니다. 낱말을 더 넣으면 좁혀집니다.`
+            : found.length
+              ? ''
+              : '찾은 문서가 없습니다.';
   };
 
   const run = async () => {
