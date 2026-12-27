@@ -122,6 +122,7 @@ test('정한 폴더 밖의 문서는 보이지도 열리지도 않는다', async
   const list = page.getByRole('navigation', { name: '문서 목록' });
   await list.getByRole('link', { name: '예산' }).waitFor();
   expect(await list.locator('#tree').innerText()).not.toMatch(/비밀|강의|맨 위|회사/);
+  await page.locator('.vr-missing').first().waitFor(); // 문서 목록보다 본문이 늦게 그려질 수 있다.
   expect(await page.locator('.vr-missing').allTextContents()).toEqual(['강의/비밀']);
 
   const api = page.request;
