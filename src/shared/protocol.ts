@@ -21,6 +21,14 @@ export interface Conflict {
   remote: string;
 }
 
+/** 문서를 마지막으로 고친 일. */
+export interface Edit {
+  /** 이름이 남지 않은 저장이면 비어 있다. */
+  names: string[];
+  /** 아직 저장하지 않은 글이면 null. */
+  at: number | null;
+}
+
 export interface RoomStatus {
   /** 편집 서버의 id와 문서의 지금 경로. 이름이 바뀌면 경로만 달라진다. */
   room: string;
@@ -29,6 +37,8 @@ export interface RoomStatus {
   isNew: boolean;
   save: SaveState;
   conflict: Conflict | null;
+  /** 아직 모르거나 없는 문서면 null. */
+  edit: Edit | null;
 }
 
 export type Command = 'save' | 'restore' | 'dismiss-conflict';

@@ -1,3 +1,5 @@
+import { movedPath, type Move } from '../shared/links.ts';
+import type { Edit } from '../shared/protocol.ts';
 import type { Env } from './index.ts';
 
 export interface RemoteFile {
@@ -45,6 +47,15 @@ export const configOf = (env: Env): GitHubConfig => ({
 export const MAX_BYTES = 1_000_000;
 
 const SAVE_ID = /^Vaultroom-Save: (\S+)$/m;
+const EDITORS = /^편집: (.+)$/m;
+const MOVED = /^(.+?) (폴더 )?이름을 (.+)로 변경$/;
+/** 이름을 여러 번 바꾼 문서에서 거슬러 올라갈 횟수. */
+const MAX_MOVES = 5;
+
+interface Commit {
+  commit: { message: string; author: { name: string; date: string } | null };
+  parents: { sha: string }[];
+}
 
 export class GitHubDoc implements RemoteDoc {
   #cached: { etag: string; file: RemoteFile } | null = null;
@@ -107,9 +118,50 @@ export class GitHubDoc implements RemoteDoc {
     return new Set(ids.filter((id) => seen.has(id)));
   }
 
+  /**
+   * 저장소 기록에서 마지막으로 고친 사람과 시각을 찾는다.
+   * 이름 바꾸기와 그때 따라온 링크 수정은 글을 고친 일이 아니라서 건너뛰고, 옮기기 전 경로의 기록을 이어 본다.
+   */
+  async lastEdit(): Promise<Edit | null> {
+    let path = this.path;
+    let from = this.config.branch;
+    let moved: Edit | null = null;
+    for (let i = 0; i <= MAX_MOVES; i++) {
+      const query = new URLSearchParams({ sha: from, path, per_page: '20' });
+      const res = await githubRequest(this.config, `/repos/${this.config.repo}/commits?${query}`);
+      if (!res.ok) throw new RemoteError(`GitHub 이력을 읽지 못했습니다 (${res.status})`);
+      const now = path;
+      for (const commit of await res.json<Commit[]>()) {
+        const move = moveOf(commit.commit.message);
+        if (!move) return editOf(commit);
+        moved ??= editOf(commit);
+        path = movedPath(now, { ...move, from: move.to, to: move.from });
+        if (path === now) continue;
+        from = commit.parents[0]?.sha ?? '';
+        break;
+      }
+      if (path === now || !from) break;
+    }
+    return moved;
+  }
+
   #contents() {
     return contentsUrl(this.config, this.path);
   }
+}
+
+/** 웹에서 이름을 바꾼 커밋이면 무엇을 옮겼는지. */
+function moveOf(message: string): Move | null {
+  const [, from, folder, to] = MOVED.exec(message.split('\n', 1)[0]!) ?? [];
+  return from && to && EDITORS.test(message) ? { from, to, folder: !!folder } : null;
+}
+
+/** 웹에서 저장한 커밋의 작성자는 토큰 주인이라, 메시지에 적은 이름을 쓴다. */
+function editOf({ commit }: Commit): Edit | null {
+  if (!commit.author) return null;
+  const ours = SAVE_ID.test(commit.message) || moveOf(commit.message);
+  const names = ours ? (EDITORS.exec(commit.message)?.[1]?.split(', ') ?? []) : [commit.author.name];
+  return { names, at: Date.parse(commit.author.date) };
 }
 
 const contentsUrl = (config: GitHubConfig, path: string) => `/repos/${config.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;

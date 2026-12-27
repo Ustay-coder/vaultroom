@@ -121,6 +121,31 @@ test('들어온 사람은 먼저 있던 사람을 바로 보고, 한 사람이 �
   for (const page of [a, b]) expect(await people(page)).toEqual(['민수', '지안']);
 });
 
+test('마지막으로 고친 사람과 시각을 문서 위에 보여 준다', async () => {
+  const edited = (page: Page) => page.locator('#edited');
+  const shows = (page: Page, text: string) => eventually(async () => expect(await edited(page).textContent()).toBe(`마지막 수정: ${text}`));
+  github.push('수정/기록.md', () => '# 기록\n\n처음\n');
+  github.push('수정/목차.md', () => '[[기록]]\n');
+  const [a, b] = await Promise.all([join('지안', '수정/기록.md'), join('민수', '수정/기록.md')]);
+  for (const page of [a, b]) await shows(page, '외부 사람, 방금');
+
+  await typeAfter(a, '처음', ' 하나');
+  await shows(b, '지안, 저장 전');
+  for (const page of [a, b]) await shows(page, '지안, 방금');
+  github.push('수정/기록.md', (t) => `${t}\n밖에서\n`);
+  await shows(a, '외부 사람, 방금');
+  await typeAfter(b, '처음', ' 둘');
+  await shows(a, '민수, 방금');
+
+  // 이름을 바꾸는 일은 글을 고친 일로 치지 않는다. 처음 여는 문서도 옮기기 전 기록을 찾는다.
+  const cookie = (await a.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; ');
+  const body = JSON.stringify({ path: '수정/기록.md', to: '수정/새 기록.md' });
+  expect((await fetch(`${app.url}/api/docs`, { method: 'PATCH', headers: { cookie, origin: app.url }, body })).status).toBe(200);
+  await a.getByText('수정/새 기록', { exact: true }).waitFor();
+  await shows(a, '민수, 방금');
+  await shows(await join('하늘', '수정/목차.md'), '외부 사람, 방금');
+});
+
 test('같은 자리를 고치면 두 내용을 모두 남기고 화면에 알린다', async () => {
   const page = await join('지안', '충돌.md');
   await editor(page).getByText('외부 공유 금지').dblclick({ position: { x: 40, y: 12 } });
