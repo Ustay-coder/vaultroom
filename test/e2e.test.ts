@@ -469,6 +469,31 @@ test('단축키로 바로 저장하고, 저장을 기다리는 동안 창을 닫
   }
 });
 
+test('목록에서 Tab을 누르면 들여 쓰고 이어 친 글이 남으며, 목록 밖에서는 초점을 옮긴다', async () => {
+  const path = '들여쓰기.md';
+  github.push(path, () => '보통 글\n\n- 가\n- 나\n');
+  const page = await join('지안', path);
+  const focused = () => page.locator('.cm-editor.cm-focused').isVisible();
+  await editor(page).waitFor();
+  await typeAfter(page, '나', '');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('다');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.type('라');
+  await eventually(() => expect(github.read(path)).toBe('보통 글\n\n- 가\n- 나\n  - 다\n- 라\n'));
+
+  await page.keyboard.press('Shift+Tab');
+  expect(await focused()).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  expect(await focused()).toBe(false);
+  await typeAfter(page, '보통 글', '');
+  await page.keyboard.press('Tab');
+  expect(await focused()).toBe(false);
+});
+
 // 앱을 다시 띄우므로 마지막에 둔다.
 test('저장하기 전에 서버가 강제로 꺼져도 쓴 글이 남는다', async () => {
   const page = await join('지안', '재시작.md');

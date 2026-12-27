@@ -15,6 +15,7 @@ import { docUrl, showDocs, type Docs } from './docs.ts';
 import { setupAgents } from './agents.ts';
 import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
+import { listTab } from './lists.ts';
 import { setupSearch } from './search.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -152,6 +153,7 @@ function open(path: string, name: string, docs: Docs, folder: string) {
       doc: text.toString(),
       extensions: [
         keymap.of(yUndoManagerKeymap),
+        listTab,
         basicSetup,
         EditorView.theme({ '.cm-gutters': { display: 'none' }, '.cm-activeLine': { backgroundColor: 'transparent' } }),
         EditorView.lineWrapping,
