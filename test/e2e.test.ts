@@ -133,6 +133,22 @@ test('같은 자리를 고치면 두 내용을 모두 남기고 화면에 알린
   await page.getByText('두 내용을 모두 남겼습니다').waitFor({ state: 'hidden' });
 });
 
+test('새 문서를 만들면 본문을 누르지 않고 바로 쓸 수 있다', async () => {
+  const page = await join('지안', '홈.md');
+  await editor(page).waitFor();
+  await page.getByRole('button', { name: '새 문서' }).click();
+  await page.getByLabel('문서 이름').fill('바로 쓰기');
+  await page.keyboard.press('Enter');
+  await editor(page).getByText('여기에 쓰세요').waitFor();
+  await page.keyboard.type('누르지 않고 쓴 글');
+  await eventually(() => expect(github.read('바로 쓰기.md')).toBe('누르지 않고 쓴 글'));
+
+  // 글이 있는 문서는 읽는 모습 그대로 연다.
+  await page.reload();
+  await editor(page).getByText('누르지 않고 쓴 글').waitFor();
+  expect(await editor(page).evaluate((element) => element.contains(element.ownerDocument.activeElement))).toBe(false);
+});
+
 test('저장소에서 지워진 문서는 다시 만들기를 눌러야 저장된다', async () => {
   const page = await join('지안', '삭제.md');
   await editor(page).waitFor();
