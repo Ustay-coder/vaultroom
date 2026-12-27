@@ -1,5 +1,5 @@
 import { FileIndex, movedPath, rewriteLinks, type Move } from '../shared/links.ts';
-import { blobSha, decodeBase64, githubRequest, RemoteError, type GitHubConfig } from './github.ts';
+import { blobSha, decodeBase64, githubRequest, RemoteError, UnsupportedError, type GitHubConfig } from './github.ts';
 
 export interface Entry {
   path: string;
@@ -30,12 +30,17 @@ export class GitHubRepo {
 
   constructor(private readonly config: GitHubConfig) {}
 
+  /** 마지막으로 읽은 목록. 저장소에 연결하지 못할 때 대신 보여 준다. */
+  get lastTree(): Tree | null {
+    return this.#tree;
+  }
+
   /** 숨김 폴더를 뺀 모든 파일. 저장소가 그대로면 다시 받지 않는다. */
   async tree(): Promise<Tree> {
     const commit = await this.#readHead();
     if (this.#tree?.commit === commit) return this.#tree;
     const body = await this.#json<{ truncated: boolean; tree: Entry[] }>('파일 목록을 읽지', `/git/trees/${commit}?recursive=1`);
-    if (body.truncated) throw new RemoteError('저장소에 파일이 너무 많아 목록을 만들 수 없습니다');
+    if (body.truncated) throw new UnsupportedError('저장소에 파일이 너무 많아 목록을 만들 수 없습니다');
     const files = body.tree.filter((e) => e.type === 'blob');
     return (this.#tree = { commit, entries: files.filter((e) => isVisible(e.path)), hidden: files.filter((e) => !isVisible(e.path)) });
   }

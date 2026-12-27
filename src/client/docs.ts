@@ -3,6 +3,8 @@ import { folderOf, isDocPath, newDocPath, titleOf } from '../shared/path.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const REFRESH_MS = 15_000;
+/** 저장소가 응답하지 않을 때 목록을 기다리느라 문서까지 늦게 열지 않는다. */
+const LIST_WAIT_MS = 3_000;
 const CLOSED_KEY = 'vaultroom-closed-folders';
 
 export const docUrl = (path: string) => `/?doc=${encodeURIComponent(path)}`;
@@ -72,15 +74,25 @@ export async function showDocs(top: string): Promise<Docs> {
     $('#tree').replaceChildren(list(top));
   };
 
+  const note = (text: string, problem = false) => {
+    const element = $('#list-note');
+    element.classList.toggle('problem', problem);
+    // 같은 안내를 다시 넣으면 화면 낭독기가 확인할 때마다 되풀이해 읽는다.
+    if (element.textContent !== text) element.textContent = text;
+  };
+  const staleNote = (where: string) => `${where} 연결하지 못해 마지막으로 읽은 목록을 보여 줍니다. 연결되면 저절로 새로 읽습니다.`;
+
   const refresh = async () => {
     const res = await fetch('/api/docs').catch(() => null);
     if (!res?.ok) {
-      if (res?.status === 401) return void ($('#list-note').textContent = '로그인이 끝났습니다. 새로고침해 다시 들어와 주세요.');
-      $('#list-note').textContent = `목록을 새로 읽지 못했습니다. ${res ? await res.text() : ''}`;
-      return;
+      if (res?.status === 401) return note('로그인이 끝났습니다. 새로고침해 다시 들어와 주세요.');
+      if (res?.status === 422) return note(await res.text(), true); // 기다려도 풀리지 않는다.
+      const where = res?.status === 502 ? '저장소에' : '서버에';
+      return note(docs ? staleNote(where) : `${where} 연결하지 못해 목록을 불러오지 못했습니다. 문서는 지워지지 않았고, 연결되면 저절로 나타납니다.`, true);
     }
-    const { files } = (await res.json()) as { files: string[] };
-    $('#list-note').textContent = files.some(isDocPath) ? '' : '아직 문서가 없습니다.';
+    const { files, stale } = (await res.json()) as { files: string[]; stale: boolean };
+    if (stale) note(staleNote('저장소에'), true);
+    else note(files.some(isDocPath) ? '' : '아직 문서가 없습니다.');
     if (JSON.stringify(files) === shown) return;
     shown = JSON.stringify(files);
     docs = files.filter(isDocPath);
@@ -105,7 +117,7 @@ export async function showDocs(top: string): Promise<Docs> {
       }
       sessionStorage.setItem(CLOSED_KEY, JSON.stringify([...closed]));
       await refresh();
-      $('#list-note').textContent = `문서 ${moved}개를 옮겼습니다.${relinked ? ` 다른 문서 ${relinked}개의 링크도 고쳤습니다.` : ''}`;
+      note(`문서 ${moved}개를 옮겼습니다.${relinked ? ` 다른 문서 ${relinked}개의 링크도 고쳤습니다.` : ''}`);
       return res;
     });
   };
@@ -122,7 +134,14 @@ export async function showDocs(top: string): Promise<Docs> {
   };
   setInterval(() => document.visibilityState === 'visible' && void refresh(), REFRESH_MS);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void refresh());
-  await refresh();
+  let waiting = 0;
+  const slow = new Promise<void>((resolve) => {
+    waiting = window.setTimeout(() => {
+      note('목록을 불러오는 데 오래 걸리고 있습니다. 준비되면 저절로 나타납니다.', true);
+      resolve();
+    }, LIST_WAIT_MS);
+  });
+  await Promise.race([refresh().finally(() => clearTimeout(waiting)), slow]);
 
   return {
     has: (path) => docs && docs.includes(path),
