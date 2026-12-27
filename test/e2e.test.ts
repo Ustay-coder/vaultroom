@@ -265,7 +265,7 @@ test('GitHub가 멈춘 동안 처음 여는 문서는 빈 화면 대신 까닭�
   expect(await editor(page).count()).toBe(0);
   // 목록은 마지막으로 읽은 것을 보여 주고 최신이 아닐 수 있다고 알린다.
   await page.getByText('마지막으로 읽은 목록을 보여 줍니다').waitFor();
-  await page.getByRole('navigation').getByRole('link', { name: '채용', exact: true }).waitFor();
+  await page.getByRole('navigation').getByText('인사', { exact: true }).waitFor();
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.outage-opening.png` });
   github.setDown(false);
   await editor(page).getByText('복구 뒤에 보이는 글').waitFor();
@@ -483,6 +483,7 @@ const rename = async (page: Page, name: string, folder?: string) => {
 test('폴더 목록에서 문서를 열고 새 문서를 만든다', async () => {
   const page = await join('지안', '홈.md');
   const list = page.getByRole('navigation', { name: '문서 목록' });
+  await list.getByText('인사', { exact: true }).click();
   await list.getByRole('link', { name: '온보딩' }).click();
   await editor(page).getByText('먼저').waitFor();
   expect(await list.locator('[aria-current]').textContent()).toBe('온보딩');
@@ -511,6 +512,58 @@ test('폴더 목록에서 문서를 열고 새 문서를 만든다', async () =>
   await page.getByRole('button', { name: '문서 목록' }).click();
   await list.waitFor();
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.phone.png` });
+});
+
+test('목록은 연 문서의 폴더만 펼치고, 다른 문서를 열어도 펼친 폴더와 보던 위치를 기억한다', async () => {
+  for (let n = 1; n <= 40; n++) github.push(`목록/가/문서 ${n}.md`, () => `글 ${n}`);
+  github.push('목록/나/다른 글.md', () => '다른 글');
+  const page = await join('지안', '목록/가/문서 30.md');
+  const list = page.getByRole('navigation', { name: '문서 목록' });
+  const link = (name: string) => list.getByRole('link', { name, exact: true });
+  const folder = (name: string) => list.locator('summary').getByText(name, { exact: true });
+  const inList = (name: string) =>
+    link(name).evaluate((a) => {
+      const [box, row] = [a.closest('nav')!.getBoundingClientRect(), a.getBoundingClientRect()];
+      return row.top >= box.top && row.bottom <= box.bottom;
+    });
+  const scrollTop = () => list.evaluate((nav) => nav.scrollTop);
+
+  // 주소로 바로 들어와도 연 문서가 보이고, 관계없는 폴더는 접혀 있다.
+  await link('문서 30').waitFor();
+  expect(await inList('문서 30')).toBe(true);
+  expect(await link('다른 글').isVisible()).toBe(false);
+  expect(await link('온보딩').isVisible()).toBe(false);
+
+  await folder('나').click();
+  await link('문서 20').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(100);
+  const before = await scrollTop();
+  expect(before).toBeGreaterThan(0);
+  await link('문서 20').click();
+  await editor(page).getByText('글 20').waitFor();
+  expect(await scrollTop()).toBe(before);
+  expect(await link('다른 글').isVisible()).toBe(true);
+
+  // 보고 있는 문서의 폴더도 접을 수 있고, 목록이 새로 그려져도 접힌 채로 있다.
+  await folder('가').click();
+  github.push('목록/새로 온 글.md', () => '글');
+  await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+  await link('새로 온 글').waitFor();
+  expect(await link('문서 20').isVisible()).toBe(false);
+
+  // 휴대폰에서는 목록을 열 때 자리를 찾고, 본문은 움직이지 않는다.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${app.url}/?doc=${encodeURIComponent('목록/가/문서 35.md')}`);
+  await editor(page).getByText('글 35').waitFor();
+  const menu = page.getByRole('button', { name: '문서 목록' });
+  await menu.click();
+  expect(await inList('문서 35')).toBe(true);
+  expect(await page.evaluate('scrollY')).toBe(0);
+  await list.evaluate((nav) => (nav.scrollTop = 200));
+  await page.waitForTimeout(100);
+  await menu.click();
+  await menu.click();
+  expect(await scrollTop()).toBe(200);
 });
 
 test('이미지를 보여 주고 링크를 누르면 그 문서의 그 자리로 간다', async () => {
