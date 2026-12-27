@@ -5,7 +5,8 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 const REFRESH_MS = 15_000;
 /** 저장소가 응답하지 않을 때 목록을 기다리느라 문서까지 늦게 열지 않는다. */
 const LIST_WAIT_MS = 3_000;
-const CLOSED_KEY = 'vaultroom-closed-folders';
+const OPEN_KEY = 'vaultroom-open-folders';
+const SCROLL_KEY = 'vaultroom-list-scroll';
 
 export const docUrl = (path: string) => `/?doc=${encodeURIComponent(path)}`;
 
@@ -30,13 +31,37 @@ export async function showDocs(top: string): Promise<Docs> {
   let shown = '';
   let index = new FileIndex([]);
   let changed = () => {};
-  const closed = new Set<string>(JSON.parse(sessionStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
+  // 문서를 열 때마다 화면을 새로 읽으므로 펼친 폴더와 목록의 위치를 탭에 적어 둔다.
+  const opened = new Set<string>(JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? '[]') as string[]);
+  const keepOpened = () => sessionStorage.setItem(OPEN_KEY, JSON.stringify([...opened]));
+  const openTo = (path: string) => {
+    for (const folder of foldersAbove(path, top)) opened.add(folder);
+    keepOpened();
+  };
+  const sidebar = $('#sidebar');
+  let scrolled = Number(sessionStorage.getItem(SCROLL_KEY));
+  let reveal = false;
+  sidebar.addEventListener('scroll', () => {
+    if (!sidebar.clientHeight) return; // 휴대폰에서 목록을 닫으면 위치가 0이 된다.
+    scrolled = sidebar.scrollTop;
+    sessionStorage.setItem(SCROLL_KEY, String(scrolled));
+  });
+  /** 보던 위치로 돌아가고, 문서를 막 열었는데 목록에서 안 보이면 보이는 데까지 옮긴다. */
+  const place = () => {
+    if (!docs || !sidebar.clientHeight) return;
+    sidebar.scrollTop = scrolled;
+    if (!reveal) return;
+    reveal = false;
+    const link = sidebar.querySelector('[aria-current]');
+    if (!link || link.closest('details:not([open])')) return;
+    const [box, row] = [sidebar.getBoundingClientRect(), link.getBoundingClientRect()];
+    // scrollIntoView는 휴대폰에서 본문까지 함께 움직인다.
+    if (row.top < box.top || row.bottom > box.bottom) sidebar.scrollTop += row.top - box.top - (box.height - row.height) / 2;
+  };
 
   const render = () => {
     const folders = new Set<string>();
-    for (const doc of docs ?? []) {
-      for (let folder = folderOf(doc); folder.length > top.length; folder = folderOf(folder.slice(0, -1))) folders.add(folder);
-    }
+    for (const doc of docs ?? []) for (const folder of foldersAbove(doc, top)) folders.add(folder);
     $('#folders').replaceChildren(
       ...[...folders].sort(byName).map((folder) => Object.assign(document.createElement('option'), { value: folder.slice(top.length, -1) })),
     );
@@ -45,13 +70,13 @@ export async function showDocs(top: string): Promise<Docs> {
       const ul = document.createElement('ul');
       for (const folder of [...folders].filter((f) => folderOf(f.slice(0, -1)) === parent).sort(byName)) {
         const details = document.createElement('details');
-        details.open = !closed.has(folder) || current.startsWith(folder);
+        details.open = opened.has(folder);
         const summary = document.createElement('summary');
         summary.textContent = folder.slice(parent.length, -1);
         summary.addEventListener('click', () => {
-          if (details.open) closed.add(folder);
-          else closed.delete(folder);
-          sessionStorage.setItem(CLOSED_KEY, JSON.stringify([...closed]));
+          if (details.open) opened.delete(folder);
+          else opened.add(folder);
+          keepOpened();
         });
         details.append(summary, list(folder));
         const rename = Object.assign(document.createElement('button'), { type: 'button', textContent: '✎', title: '폴더 이름 바꾸기' });
@@ -72,6 +97,7 @@ export async function showDocs(top: string): Promise<Docs> {
       return ul;
     };
     $('#tree').replaceChildren(list(top));
+    if (reveal) place();
   };
 
   const note = (text: string, problem = false) => {
@@ -110,12 +136,12 @@ export async function showDocs(top: string): Promise<Docs> {
       const res = await fetch('/api/folders', { method: 'PATCH', body: JSON.stringify({ path, to }) });
       if (!res.ok) return res;
       const { moved, relinked } = (await res.json()) as { moved: number; relinked: number };
-      for (const folder of [...closed]) {
+      for (const folder of [...opened]) {
         if (!folder.startsWith(`${path}/`)) continue;
-        closed.delete(folder);
-        closed.add(to + folder.slice(path.length));
+        opened.delete(folder);
+        opened.add(to + folder.slice(path.length));
       }
-      sessionStorage.setItem(CLOSED_KEY, JSON.stringify([...closed]));
+      openTo(to);
       await refresh();
       note(`문서 ${moved}개를 옮겼습니다.${relinked ? ` 다른 문서 ${relinked}개의 링크도 고쳤습니다.` : ''}`);
       return res;
@@ -131,6 +157,7 @@ export async function showDocs(top: string): Promise<Docs> {
   $('#menu').onclick = () => {
     const open = $('#app').classList.toggle('menu-open');
     $('#menu').setAttribute('aria-expanded', String(open));
+    if (open) place();
   };
   setInterval(() => document.visibilityState === 'visible' && void refresh(), REFRESH_MS);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void refresh());
@@ -149,6 +176,8 @@ export async function showDocs(top: string): Promise<Docs> {
     onChange: (run) => (changed = run),
     setCurrent(path) {
       current = path;
+      reveal = true;
+      openTo(path);
       render();
     },
     refresh,
@@ -181,6 +210,13 @@ export async function showDocs(top: string): Promise<Docs> {
       dialog.showModal();
     },
   };
+}
+
+/** path를 담은 폴더를 안쪽부터 top 바로 아래까지 돌려준다. */
+function foldersAbove(path: string, top: string) {
+  const folders: string[] = [];
+  for (let folder = folderOf(path); folder.length > top.length; folder = folderOf(folder.slice(0, -1))) folders.push(folder);
+  return folders;
 }
 
 function wrap(child: HTMLElement) {
