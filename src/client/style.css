@@ -112,3 +112,40 @@ button:disabled { opacity: 0.6; cursor: default; }
 .vr-missing { color: var(--quiet); text-decoration-style: dashed; }
 .vr-image { max-width: 100%; height: auto; border-radius: 6px; vertical-align: bottom; }
 .vr-check { width: 16px; height: 16px; vertical-align: -2px; accent-color: var(--accent); }
+.vr-quote { border-left: 3px solid var(--line); color: var(--quiet); }
+.cm-editor .vr-quote, .cm-editor .vr-callout { padding-left: 14px; padding-right: 14px; }
+.vr-callout { --tone: light-dark(#1d5fbf, #8ab8ff); border-left: 3px solid var(--tone); }
+.cm-editor .vr-callout { background: color-mix(in srgb, var(--tone) 9%, var(--page)); }
+.vr-callout-tip { --tone: light-dark(#0f7a4a, #72d3a0); }
+.vr-callout-warning { --tone: light-dark(#9a5b00, #f0b75e); }
+.vr-callout-danger { --tone: light-dark(#b42318, #ff9b90); }
+.vr-callout-note { --tone: light-dark(#667085, #a9a9a3); }
+.cm-editor .vr-callout.vr-box-first { padding-top: 8px; border-top-right-radius: 8px; border-top-left-radius: 3px; }
+.cm-editor .vr-callout.vr-box-last { padding-bottom: 8px; border-bottom-right-radius: 8px; border-bottom-left-radius: 3px; }
+.vr-callout-title { color: var(--tone); font-weight: 700; }
+.vr-callout-icon { width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vr-properties { padding: 2px 6px 10px; }
+.vr-properties button { display: flex; flex-wrap: wrap; gap: 2px 14px; max-width: 100%; padding: 6px 12px; border-color: transparent; background: var(--hover); color: var(--quiet); font-size: 14px; line-height: 1.6; text-align: left; overflow-wrap: anywhere; }
+.vr-properties b::before { content: '▸'; display: inline-block; width: 1.1em; }
+.vr-properties [aria-expanded='true'] b::before { content: '▾'; }
+.vr-yaml { font-family: ui-monospace, monospace; font-size: 14px; }
+/* 표의 여백은 margin이 아니라 padding이어야 편집기가 높이를 바로 잰다. */
+.vr-table { padding: 6px; }
+.vr-table-scroll { overflow-x: auto; }
+.vr-table table { min-width: 100%; border-collapse: collapse; line-height: 1.6; }
+.vr-table th, .vr-table td { min-width: 5.5em; padding: 0; border: 1px solid var(--line); text-align: left; vertical-align: top; word-break: keep-all; overflow-wrap: break-word; }
+.vr-table th { background: var(--hover); font-weight: 700; }
+.vr-cell { display: grid; min-height: calc(1.6em + 14px); padding: 7px 10px; cursor: text; white-space: normal; }
+.vr-cell:not(:has(textarea)) { display: block; }
+.vr-cell::after { content: attr(data-value); visibility: hidden; white-space: pre-wrap; }
+.vr-cell::after, .vr-cell textarea { grid-area: 1 / 1; min-width: 0; }
+.vr-cell textarea { width: 100%; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; line-height: inherit; text-align: inherit; word-break: inherit; overflow: hidden; resize: none; }
+.vr-table :is(th, td):has(textarea) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vr-table-tools { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
+.vr-table-tools button { padding: 4px 10px; color: var(--quiet); font-size: 14px; }
+@media (pointer: coarse) { .vr-table-tools button { min-height: 40px; } }
+/* 좁은 화면에서는 긴 칸이 한 낱말 너비로 눌리지 않게 표를 옆으로 민다. */
+@media (max-width: 760px) {
+  .vr-table table { width: max-content; }
+  .vr-cell { max-width: 14em; }
+}

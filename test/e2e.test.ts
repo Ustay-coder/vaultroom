@@ -121,7 +121,7 @@ test('들어온 사람은 먼저 있던 사람을 바로 보고, 한 사람이 �
 
 test('같은 자리를 고치면 두 내용을 모두 남기고 화면에 알린다', async () => {
   const page = await join('지안', '충돌.md');
-  await editor(page).getByText('외부 공유 금지').dblclick({ position: { x: 5, y: 5 } });
+  await editor(page).getByText('외부 공유 금지').dblclick({ position: { x: 40, y: 12 } });
   await page.keyboard.type('내부');
   github.push('충돌.md', (t) => t.replace('외부 공유 금지', '팀외 공유 금지'));
   await page.getByText('두 내용을 모두 남겼습니다').waitFor();
@@ -255,6 +255,153 @@ test('링크로 끝나는 줄의 오른쪽을 누르고 이어 써도 링크가 
   await page.keyboard.press('Enter');
   await page.keyboard.type('새 줄');
   await eventually(() => expect(github.read(path)).toBe('- [[홈]] 뒤에 쓴 글\n- [안내](안내/시작.md) 덧붙임\n- [[채용|여기]]\n- 새 줄\n\n끝\n'));
+});
+
+const RICH = `---
+tags: [인사, 규정]
+updated: 2026-09-01
+---
+# 채용 일정
+
+> [!info] 이월 기준
+> 최대 5일까지 **이월**합니다.
+
+> [!warning]
+> 외부 공유 금지
+
+> 그냥 인용한 글
+
+| 단계 | 담당자 | 기한 | 상태 |
+| --- | --- | :-: | ---: |
+| 서류 검토 | [[홈\\|김민수]] | 1월 5일 | **진행** 중 |
+| 1차 면접 | 박서연 | 1월 12일 | 예정 |
+
+- [ ] 공고 문구 확인
+`;
+const cell = (page: Page, row: number, column: number) => page.locator('.vr-table tr').nth(row).locator('th, td').nth(column);
+
+test('표를 그려 보여 주고, 기호 없이 칸과 줄을 고친다', async () => {
+  const path = '표.md';
+  github.push(path, () => RICH);
+  const page = await join('지안', path);
+  await cell(page, 1, 0).waitFor();
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.blocks.png` });
+  expect(await page.locator('.vr-table table').innerText()).not.toMatch(/[|*\[]/);
+  expect(await cell(page, 1, 1).locator('.vr-link').textContent()).toBe('김민수');
+
+  let expected = RICH;
+  const saved = (from: string, to: string) => {
+    expected = expected.replace(from, to);
+    return eventually(() => expect(github.read(path)).toBe(expected));
+  };
+  // 누른 글자 자리에 커서가 오고, 띄어쓰기를 해도 이어서 쓸 수 있다.
+  await cell(page, 2, 2).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' 오후 | 2시', { delay: 15 });
+  await saved('1월 12일', '1월 12일 오후 \\| 2시');
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.cell.png` });
+
+  // 마지막 칸에서 Tab을 누르면 새 줄이 생긴다.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('최종 면접');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('이도윤');
+  await saved('| 예정 |\n', '| 예정 |\n| 최종 면접 | 이도윤 |  |  |\n');
+  // 되돌리기는 칸이 아니라 문서를 되돌린다.
+  await page.waitForTimeout(600);
+  await page.keyboard.type('X');
+  await saved('이도윤', '이도윤X');
+  await page.keyboard.press('Control+z');
+  await saved('이도윤X', '이도윤');
+
+  await page.getByRole('button', { name: '이 줄 삭제' }).click();
+  await saved('| 최종 면접 | 이도윤 |  |  |\n', '');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '줄 추가' }).click();
+  await page.keyboard.type('입사');
+  await saved('| 예정 |\n', '| 예정 |\n| 입사 |  |  |  |\n');
+  await page.getByRole('button', { name: '열 추가' }).click();
+  await page.keyboard.type('메모');
+  await eventually(() => expect(github.read(path)).toContain('| 단계 | 메모 | 담당자 | 기한 | 상태 |\n| --- | --- | --- | :-: | ---: |\n| 서류 검토 |  | [[홈'));
+  await page.getByRole('button', { name: '이 열 삭제' }).click();
+  await eventually(() => expect(github.read(path)).toBe(expected));
+});
+
+test('다른 사람이 표에 줄을 넣어도 고치던 칸에 이어서 쓴다', async () => {
+  const path = '함께 쓰는 표.md';
+  github.push(path, () => '| 이름 | 값 |\n| --- | --- |\n| 가 | 1 |\n| 나 | 2 |\n\n끝\n');
+  const [a, b] = await Promise.all([join('지안', path), join('민수', path)]);
+  await Promise.all([a, b].map((page) => cell(page, 2, 1).waitFor()));
+  await cell(a, 2, 1).click();
+  await a.keyboard.press('End');
+  await a.keyboard.type('0');
+  await cell(b, 1, 0).click();
+  await b.getByRole('button', { name: '줄 추가' }).click();
+  await b.keyboard.type('새 줄');
+  await a.locator('.vr-table').getByText('새 줄').waitFor();
+  await a.keyboard.type('00');
+  await eventually(() => expect(github.read(path)).toBe('| 이름 | 값 |\n| --- | --- |\n| 가 | 1 |\n| 새 줄 |  |\n| 나 | 2000 |\n\n끝\n'));
+
+  // 한글을 조합하는 동안에도 칸이 다시 그려져 글자가 끊기지 않는다.
+  const ime = await a.context().newCDPSession(a);
+  for (const text of ['ㅎ', '하', '한']) await ime.send('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 });
+  await b.keyboard.type('!');
+  await a.locator('.vr-table').getByText('새 줄!').waitFor();
+  await ime.send('Input.insertText', { text: '한' });
+  await a.keyboard.type('글');
+  await eventually(() => expect(github.read(path)).toContain('| 새 줄! |  |\n| 나 | 2000한글 |'));
+});
+
+test('화살표로 표를 지나고, 표 아래에 쓴 글은 표에 들어가지 않는다', async () => {
+  const path = '표 아래.md';
+  github.push(path, () => '위\n| 가 | 나 |\n| --- | --- |\n| 1 | 2 |\n');
+  const page = await join('지안', path);
+  await cell(page, 1, 0).waitFor();
+  await editor(page).getByText('위', { exact: true }).click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowDown');
+  const ime = await page.context().newCDPSession(page);
+  for (const text of ['ㅎ', '하', '한']) await ime.send('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 });
+  await ime.send('Input.insertText', { text: '한' });
+  await page.keyboard.type('글 메모');
+  await eventually(() => expect(github.read(path)).toBe('위\n| 가! | 나 |\n| --- | --- |\n| 1 | 2 |\n\n한글 메모'));
+  expect(await page.locator('.vr-table').count()).toBe(1);
+});
+
+test('콜아웃은 기호 없이 상자로, 속성은 한 줄로 접어 보여 준다', async () => {
+  const path = '콜아웃.md';
+  github.push(path, () => RICH);
+  const page = await join('지안', path);
+  await editor(page).getByText('이월 기준').waitFor();
+  const shown = await editor(page).innerText();
+  expect(shown).not.toMatch(/\[!|^>|^---/m);
+  expect(await page.locator('.vr-callout-warning.vr-callout-title').innerText()).toBe('주의');
+
+  const properties = page.getByRole('button', { name: '속성' });
+  expect(await properties.innerText()).toMatch(/속성\s*tags: 인사, 규정\s*updated: 2026-09-01/);
+  // 접어 둔 동안에는 본문 첫머리에서 지우거나 써도 속성이 깨지지 않는다.
+  await editor(page).getByText('채용 일정').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.type('머리말 ');
+  await eventually(() => expect(github.read(path)).toBe(RICH.replace('# 채용', '머리말 # 채용')));
+
+  await properties.click();
+  await editor(page).getByText('updated: 2026-09-01').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('2');
+  await eventually(() => expect(github.read(path)).toContain('updated: 2026-09-02\n---\n'));
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.properties.png` });
+  await properties.click();
+  await editor(page).getByText('tags: [인사').waitFor({ state: 'detached' });
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.narrow.png` });
 });
 
 const rename = async (page: Page, name: string, folder?: string) => {
