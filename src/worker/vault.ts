@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { FileIndex, movedPath, type Move } from '../shared/links.ts';
 import { folderPrefix, isDocPath, isFilePath, isImage, isInside, isNewDocPath, newImagePath, pathKey } from '../shared/path.ts';
-import { addFile, blobSha, configOf, GitHubDoc, RemoteError } from './github.ts';
+import { addFile, blobSha, configOf, GitHubDoc, RemoteError, UnsupportedError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
 import type { AgentToken, Member } from '../shared/protocol.ts';
@@ -40,13 +40,22 @@ export class Vault extends DurableObject<Env> {
     this.#search = new SearchIndex(ctx.storage, env.VAULT_FOLDER, this.#repo, () => this.#repo.tree(), (path) => this.#isShown(path));
   }
 
-  /** 문서뿐 아니라 첨부 파일도 준다. 화면에서 링크와 이미지를 찾는 데 쓴다. */
-  list(): Promise<Result<{ files: string[] }>> {
+  /**
+   * 문서뿐 아니라 첨부 파일도 준다. 화면에서 링크와 이미지를 찾는 데 쓴다.
+   * 저장소에 연결하지 못하면 마지막으로 읽은 목록을 stale로 표시해 준다.
+   */
+  list(): Promise<Result<{ files: string[]; stale: boolean }>> {
     // 검색하기 전에 미리 읽어 둔다.
     this.#search.refresh();
     return this.#enqueue(async () => {
-      const tree = await this.#tree();
-      return { files: tree.entries.map((e) => e.path).filter((path) => isFilePath(path) && this.#isShown(path)) };
+      let stale = false;
+      const tree = await this.#tree().catch((error: unknown) => {
+        const last = this.#repo.lastTree;
+        if (!last || !(error instanceof RemoteError) || error instanceof UnsupportedError) throw error;
+        stale = true;
+        return last;
+      });
+      return { files: tree.entries.map((e) => e.path).filter((path) => isFilePath(path) && this.#isShown(path)), stale };
     });
   }
 
@@ -303,6 +312,7 @@ export class Vault extends DurableObject<Env> {
         return { ok: true, ...(await work()) };
       } catch (error) {
         if (error instanceof Refused) return { ok: false, status: 409, message: error.message };
+        if (error instanceof UnsupportedError) return { ok: false, status: 422, message: error.message };
         if (error instanceof RemoteError) return { ok: false, status: 502, message: error.message };
         console.error('vault failed', error);
         return { ok: false, status: 500, message: '작업을 끝내지 못했습니다. 잠시 뒤 다시 해 주세요' };

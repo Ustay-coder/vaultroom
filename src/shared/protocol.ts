@@ -11,7 +11,8 @@ export type SaveState =
   | { kind: 'saving' }
   /** 저장소에서 파일이 지워졌다. 사용자가 다시 만들기를 고를 때까지 저장하지 않는다. */
   | { kind: 'removed' }
-  | { kind: 'error'; message: string };
+  /** retry가 false면 문서 자체의 문제라 기다려도 풀리지 않는다. */
+  | { kind: 'error'; message: string; retry: boolean };
 
 /** 웹과 저장소가 같은 자리를 고쳤을 때 합치기 직전의 두 내용. */
 export interface Conflict {

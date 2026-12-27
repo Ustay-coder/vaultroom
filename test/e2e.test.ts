@@ -30,6 +30,8 @@ let pages: Page[] = [];
 beforeAll(async () => {
   github = await startFakeGitHub({
     ...Object.fromEntries(docs.map((d) => [d, ORIGINAL])),
+    '장애 뒤.md': '복구 뒤에 보이는 글\n',
+    '큰 글.md': 'x'.repeat(1_000_001),
     '.obsidian/숨김.md': '설정',
     '인사/채용.md': '# 채용\n\n[[온보딩]]\n',
     '인사/온보딩.md': '# 온보딩\n\n먼저 [[채용]]을 읽는다. ![](../그림/조직도.png)\n',
@@ -58,7 +60,7 @@ afterEach(async () => {
   pages = [];
 });
 
-async function join(name: string, doc: string, prepare?: (page: Page) => Promise<void>, url = app.url) {
+async function join(name: string, doc: string, prepare?: (page: Page) => Promise<unknown>, url = app.url) {
   const page = await (await browser.newContext()).newPage();
   await prepare?.(page);
   pages.push(page);
@@ -221,8 +223,50 @@ test('GitHub가 멈춘 동안 쓴 글은 복구된 뒤 저장된다', async () =
   github.setDown(true);
   await typeAfter(page, '항목 하나', ' 장애 중에 쓴 글');
   await page.getByText('저장소 오류').waitFor();
+  await page.getByText('계속 쓰셔도 됩니다').waitFor();
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.outage-editing.png` });
   github.setDown(false);
   await eventually(() => expect(github.read('장애.md')).toBe(ORIGINAL.replace('항목 하나', '항목 하나 장애 중에 쓴 글')));
+  await page.getByText('계속 쓰셔도 됩니다').waitFor({ state: 'hidden' });
+});
+
+test('GitHub가 멈춘 동안 처음 여는 문서는 빈 화면 대신 까닭을 알리고, 복구되면 저절로 연다', async () => {
+  const before = await join('민수', '홈.md');
+  await editor(before).waitFor();
+  github.setDown(true);
+  const page = await join('지안', '장애 뒤.md');
+  await page.getByText('저장소에 연결하지 못해 문서를 아직 열지 못했습니다.').waitFor();
+  await page.getByText('저장된 글은 지워지지 않았습니다').waitFor();
+  expect(await editor(page).count()).toBe(0);
+  // 목록은 마지막으로 읽은 것을 보여 주고 최신이 아닐 수 있다고 알린다.
+  await page.getByText('마지막으로 읽은 목록을 보여 줍니다').waitFor();
+  await page.getByRole('navigation').getByRole('link', { name: '채용', exact: true }).waitFor();
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.outage-opening.png` });
+  github.setDown(false);
+  await editor(page).getByText('복구 뒤에 보이는 글').waitFor();
+  await page.getByText('저장된 글은 지워지지 않았습니다').waitFor({ state: 'hidden' });
+});
+
+test('목록을 한 번도 읽지 못했으면 문서가 지워지지 않았다고 알리고, 응답이 없어도 화면을 비워 두지 않는다', async () => {
+  const failed = await join('지안', '홈.md', (page) => page.route('**/api/docs', (route) => route.fulfill({ status: 502, body: 'GitHub 오류' })));
+  await failed.getByText('저장소에 연결하지 못해 목록을 불러오지 못했습니다. 문서는 지워지지 않았고').waitFor();
+  await editor(failed).waitFor();
+
+  // 목록 응답이 오지 않아도 문서는 연다.
+  const slow = await join('민수', '홈.md', (page) => page.route('**/api/docs', () => {}));
+  await slow.getByText('목록을 불러오는 데 오래 걸리고 있습니다').waitFor();
+  await editor(slow).waitFor();
+
+  // 문서 응답이 오지 않으면 기다리는 중이라고 알린다.
+  const hung = await join('하린', '홈.md', (page) => page.routeWebSocket('**/ws/**', () => {}));
+  await hung.getByText('문서를 불러오는 데 오래 걸리고 있습니다.').waitFor();
+});
+
+test('기다려도 열 수 없는 문서는 다시 불러온다고 하지 않는다', async () => {
+  const page = await join('지안', '큰 글.md');
+  await page.getByText('이 문서는 여기에서 열 수 없습니다.').waitFor();
+  await page.getByText('1MB가 넘거나').waitFor();
+  expect(await page.getByText('저절로 열립니다').isVisible()).toBe(false);
 });
 
 test('원문 기호를 숨겨 보여 주고 체크 상자를 눌러 고칠 수 있다', async () => {

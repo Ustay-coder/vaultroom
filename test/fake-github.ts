@@ -99,6 +99,8 @@ export async function startFakeGitHub(files: Record<string, string>) {
       const etag = `"${sha(current)}"`;
       if (req.headers['if-none-match'] === etag) return send(304);
       if (req.headers.accept?.includes('raw')) return res.writeHead(200).end(bytesOf(current));
+      // 실제 GitHub도 1MB가 넘는 파일은 내용 없이 준다.
+      if (Buffer.byteLength(current) > 1_000_000) return send(200, { type: 'file', encoding: 'none', content: '', sha: sha(current) }, { etag });
       return send(200, { type: 'file', encoding: 'base64', content: Buffer.from(current).toString('base64'), sha: sha(current) }, { etag });
     }
     if (current !== undefined && !input.sha) return send(422);
