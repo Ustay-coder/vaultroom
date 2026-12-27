@@ -2,6 +2,7 @@ import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import * as Y from 'yjs';
 import { MAX_IMAGE_BYTES } from '../shared/path.ts';
+import { cellEnd } from './table.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const DONE_MS = 8000;
@@ -39,7 +40,21 @@ export function setupImageButton(view: EditorView, options: Options) {
   button.disabled = false;
   // 본문을 누른 적이 없으면 커서는 문서 맨 앞에 있을 뿐, 넣을 자리를 고른 것이 아니다.
   let placed = view.hasFocus;
-  view.contentDOM.addEventListener('focus', () => (placed = true), { once: true });
+  view.contentDOM.addEventListener('focusin', () => (placed = true), { once: true });
+  // 그려 놓은 표에서 일어난 일은 편집기가 받지 않는다.
+  view.contentDOM.addEventListener('paste', (event) => {
+    const at = cellEnd(view, event.target);
+    if (at === null || !images(event.clipboardData).length || event.clipboardData?.getData('text/plain')) return;
+    event.preventDefault();
+    void upload(view, images(event.clipboardData), at, options);
+  });
+  view.contentDOM.addEventListener('drop', (event) => {
+    const at = cellEnd(view, event.target);
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (at === null || !files.length) return;
+    event.preventDefault();
+    void upload(view, files, at, options);
+  });
   button.onclick = () => input.click();
   input.onchange = () => {
     const files = [...(input.files ?? [])];

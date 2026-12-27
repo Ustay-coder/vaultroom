@@ -110,13 +110,12 @@ test('본문을 누르지 않고 넣은 그림은 문서 끝에, 줄 가운데�
   await pick('가운데.png', Buffer.concat([png, Buffer.from('가운데')]));
   await eventually(() => expect(github.read(path)).toContain('본문 글\n![[가운데.png]]\n\n마지막'));
 
-  await editor().getByText('| 값 |').click();
-  await page.keyboard.press('End');
-  await page.keyboard.press('ArrowLeft');
+  await editor().getByRole('cell').getByText('값').click();
   await pick('칸.png', Buffer.concat([png, Buffer.from('칸')]));
-  await eventually(() => expect(github.read(path)).toContain('| 값 ![[칸.png]]|\n'));
+  await eventually(() => expect(github.read(path)).toContain('| 값![[칸.png]] |\n'));
 
   await editor().getByText('큰 제목').click();
+  await editor().getByRole('cell').locator('img').waitFor();
   await page.keyboard.press('Home');
   await pick('위.png', Buffer.concat([png, Buffer.from('위')]));
   await eventually(() => expect(github.read(path)).toMatch(/^!\[\[위\.png\]\]\n# 큰 제목\n/));

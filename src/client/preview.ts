@@ -1,63 +1,22 @@
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
-import { EditorState, StateEffect, type Extension, type Range } from '@codemirror/state';
+import { EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import type { LinkTarget } from '../shared/links.ts';
-import { isImage } from '../shared/path.ts';
+import { blocks } from './blocks.ts';
+import { quoteLines, QuoteTitle } from './callout.ts';
+import { linkClass, Picture, pictureUrl, refreshPreview, splitSize, WIKILINK, type Link, type LinkActions } from './inline.ts';
+
+export { refreshPreview, type Link } from './inline.ts';
 
 /*
  * 원문은 한 글자도 바꾸지 않고 화면에서만 서식을 입힌다.
  * 커서가 있는 줄은 기호를 그대로 보여 줘서 바로 고칠 수 있다.
  */
 
-const HIDDEN_MARKS = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'StrikethroughMark']);
-const WIKILINK = /!?\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\](?!\((?:\.{0,2}\/|[a-z][a-z\d+.-]*:))/g;
-
+const HIDDEN_MARKS = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'StrikethroughMark', 'QuoteMark']);
 const hide = Decoration.replace({});
 /** 링크 글자 뒤에서 숨긴 닫는 기호. */
 const hideEnd = Decoration.replace({ closing: true });
-
-export interface Link {
-  /** [[위키 링크]]면 true, [글](주소)면 false. */
-  wiki: boolean;
-  target: string;
-}
-
-export interface LinkActions {
-  resolve(link: Link): LinkTarget | null;
-  follow(link: Link): void;
-  fileUrl(path: string): string;
-}
-
-/** 파일 목록이 바뀌어 링크와 이미지를 다시 그려야 한다. */
-export const refreshPreview = StateEffect.define<null>();
-
-class Picture extends WidgetType {
-  constructor(
-    readonly src: string,
-    readonly alt: string,
-    readonly width: number | null,
-  ) {
-    super();
-  }
-  override eq(other: Picture) {
-    return other.src === this.src && other.alt === this.alt && other.width === this.width;
-  }
-  toDOM(view: EditorView) {
-    const img = document.createElement('img');
-    img.className = 'vr-image';
-    img.referrerPolicy = 'no-referrer';
-    img.alt = this.alt;
-    if (this.width) img.width = this.width;
-    // 그림이 뜨면 줄 높이가 달라진다.
-    img.onload = img.onerror = () => view.requestMeasure();
-    img.src = this.src;
-    return img;
-  }
-  override ignoreEvent() {
-    return false;
-  }
-}
 
 class Checkbox extends WidgetType {
   constructor(readonly checked: boolean) {
@@ -94,20 +53,11 @@ function decorate(view: EditorView, actions: LinkActions): DecorationSet {
   }
   const isActive = (pos: number) => active.has(doc.lineAt(pos).number);
   const found: Range<Decoration>[] = [];
-  const linkMark = (link: Link) => {
-    const target = actions.resolve(link);
-    const missing = !target || target.kind === 'new';
-    return Decoration.mark({
-      class: missing ? 'vr-link vr-missing' : 'vr-link',
+  const linkMark = (link: Link) =>
+    Decoration.mark({
+      class: linkClass(link, actions),
       attributes: { 'data-wiki': String(link.wiki), 'data-target': link.target },
     });
-  };
-  /** 볼트나 웹의 그림이면 보여 줄 주소. */
-  const pictureUrl = (link: Link) => {
-    const target = actions.resolve(link);
-    if (target?.kind === 'external') return /^https:/i.test(target.url) ? target.url : null;
-    return target?.kind === 'file' && isImage(target.path) ? actions.fileUrl(target.path) : null;
-  };
 
   for (const { from, to } of view.visibleRanges) {
     const code: [number, number][] = [];
@@ -119,6 +69,13 @@ function decorate(view: EditorView, actions: LinkActions): DecorationSet {
           code.push([node.from, node.to]);
           return false;
         }
+        if (node.name === 'Blockquote' && node.node.parent?.name === 'Document') {
+          for (const { line, className, title } of quoteLines(doc, node.from, node.to)) {
+            if (line.to < from || line.from > to) continue;
+            found.push(Decoration.line({ class: className }).range(line.from));
+            if (title && !isActive(line.from)) found.push(Decoration.replace({ widget: new QuoteTitle(title.kind, title.label) }).range(title.from, title.to));
+          }
+        }
         if (node.name === 'InlineCode') code.push([node.from, node.to]);
         if (node.name === 'Link' || node.name === 'Image') {
           const url = node.node.getChild('URL');
@@ -126,7 +83,7 @@ function decorate(view: EditorView, actions: LinkActions): DecorationSet {
           if (!url || !open || !close) return; // [[위키 링크]]는 아래에서 다룬다.
           const target = doc.sliceString(url.from, url.to).replace(/^<|>$/g, '');
           const link = { wiki: false, target };
-          const src = node.name === 'Image' && !isActive(node.from) ? pictureUrl(link) : null;
+          const src = node.name === 'Image' && !isActive(node.from) ? pictureUrl(link, actions) : null;
           if (src) {
             const [alt, width] = splitSize(doc.sliceString(open.to, close.from));
             found.push(Decoration.replace({ widget: new Picture(src, alt || target, width) }).range(node.from, node.to));
@@ -142,7 +99,7 @@ function decorate(view: EditorView, actions: LinkActions): DecorationSet {
           const checked = doc.sliceString(node.from + 1, node.from + 2) !== ' ';
           found.push(Decoration.replace({ widget: new Checkbox(checked) }).range(node.from, node.to));
         } else if (HIDDEN_MARKS.has(node.name)) {
-          const space = node.name === 'HeaderMark' && doc.sliceString(node.to, node.to + 1) === ' ' ? 1 : 0;
+          const space = (node.name === 'HeaderMark' || node.name === 'QuoteMark') && doc.sliceString(node.to, node.to + 1) === ' ' ? 1 : 0;
           found.push(hide.range(node.from, node.to + space));
         }
       },
@@ -154,7 +111,7 @@ function decorate(view: EditorView, actions: LinkActions): DecorationSet {
       // 첨부 파일 뒤의 |300은 별명이 아니라 크기라서 파일 이름을 보여 준다.
       const target = start + match[0].indexOf('[[') + 2;
       const link = { wiki: true, target: match[1]!.replace(/\\$/, '') };
-      const src = match[0].startsWith('!') && !isActive(start) ? pictureUrl(link) : null;
+      const src = match[0].startsWith('!') && !isActive(start) ? pictureUrl(link, actions) : null;
       if (src) {
         const [alt, width] = splitSize(`|${match[2] ?? ''}`);
         found.push(Decoration.replace({ widget: new Picture(src, alt || link.target, width) }).range(start, end));
@@ -168,13 +125,6 @@ function decorate(view: EditorView, actions: LinkActions): DecorationSet {
     }
   }
   return Decoration.set(found, true);
-}
-
-/** 옵시디언은 설명 뒤에 |300이나 |300x200으로 크기를 적는다. */
-function splitSize(label: string): [string, number | null] {
-  const match = /^(.*?)\|?(\d+)(?:x\d+)?$/.exec(label);
-  if (!match || !label.includes('|')) return [label.replace(/^\|/, ''), null];
-  return [match[1]!.replace(/^\|/, ''), Number(match[2])];
 }
 
 /** 커서가 있는 줄은 고치는 중이므로 ⌘나 Ctrl을 눌러야 링크가 열린다. */
@@ -208,6 +158,7 @@ const cursorAfterLink = (shown: () => DecorationSet) =>
 export function livePreview(actions: LinkActions): Extension {
   let shown = Decoration.none;
   return [
+    blocks(actions),
     cursorAfterLink(() => shown),
     EditorView.domEventHandlers({
       // 누를 때 커서가 옮겨 가면 기호가 나타나 링크가 밀린다. 그래서 누르는 순간에 연다.
@@ -246,7 +197,7 @@ export function livePreview(actions: LinkActions): Extension {
         { tag: tags.strikethrough, textDecoration: 'line-through' },
         { tag: tags.monospace, fontFamily: 'ui-monospace, monospace', fontSize: '0.92em' },
         { tag: [tags.link, tags.url], color: 'var(--accent)' },
-        { tag: [tags.processingInstruction, tags.quote], color: 'var(--quiet)' },
+        { tag: tags.processingInstruction, color: 'var(--quiet)' },
       ]),
     ),
   ];
