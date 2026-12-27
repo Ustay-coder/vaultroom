@@ -34,13 +34,8 @@ export function imageUpload(options: Options): Extension {
   });
 }
 
-export function setupImageButton(view: EditorView, options: Options) {
+export function setupImageButton(view: EditorView, options: Options, place: () => number) {
   const input = $<HTMLInputElement>('#image-file');
-  const button = $<HTMLButtonElement>('#image');
-  button.disabled = false;
-  // 본문을 누른 적이 없으면 커서는 문서 맨 앞에 있을 뿐, 넣을 자리를 고른 것이 아니다.
-  let placed = view.hasFocus;
-  view.contentDOM.addEventListener('focusin', () => (placed = true), { once: true });
   // 그려 놓은 표에서 일어난 일은 편집기가 받지 않는다.
   view.contentDOM.addEventListener('paste', (event) => {
     const at = cellEnd(view, event.target);
@@ -55,11 +50,11 @@ export function setupImageButton(view: EditorView, options: Options) {
     event.preventDefault();
     void upload(view, files, at, options);
   });
-  button.onclick = () => input.click();
+  $('#image').onclick = () => input.click();
   input.onchange = () => {
     const files = [...(input.files ?? [])];
     input.value = ''; // 같은 그림을 다시 골라도 알 수 있게 한다.
-    if (files.length) void upload(view, files, placed ? view.state.selection.main.head : view.state.doc.length, options);
+    if (files.length) void upload(view, files, place(), options);
   };
 }
 

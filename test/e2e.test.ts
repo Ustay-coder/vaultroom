@@ -710,6 +710,58 @@ test('목록에서 Tab을 누르면 들여 쓰고 이어 친 글이 남으며, �
   expect(await focused()).toBe(false);
 });
 
+test('[[를 치거나 단추를 누르면 문서 후보가 나오고, 고른 문서로 이어진다', async () => {
+  const path = '잇기/넣기.md';
+  for (const name of ['면접', '안건', '온보기']) github.push(`잇기/${name}.md`, () => '글\n');
+  github.push(path, () => '# 넣기\n\n참고\n\n| 가 |\n| --- |\n| 나 |\n');
+  const page = await join('지안', path);
+  const options = page.getByRole('listbox', { name: '연결할 문서' }).getByRole('option');
+  const saved = (text: string) => eventually(() => expect(github.read(path)).toBe(text));
+  await editor(page).waitFor();
+
+  await typeAfter(page, '참고', ' [[며');
+  await eventually(async () => expect((await options.allTextContents())[0]).toBe('면접잇기'));
+  await page.waitForTimeout(100); // 뜨자마자 누른 Enter는 줄바꿈으로 본다.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(' 뒤');
+
+  // 한글 입력기처럼 글자를 조합하는 동안에도 후보가 남는다.
+  await page.keyboard.type(' [[');
+  const ime = await page.context().newCDPSession(page);
+  for (const text of ['ㅇ', '오', '온', '옵']) await ime.send('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 });
+  await eventually(async () => expect(await options.allTextContents()).toEqual(["'옵' 새 문서로 연결잇기"]));
+  await ime.send('Input.imeSetComposition', { text: '온', selectionStart: 1, selectionEnd: 1 });
+  await eventually(async () => expect((await options.allTextContents())[0]).toBe('온보기잇기'));
+  await ime.send('Input.insertText', { text: '온' });
+  await options.first().click();
+  await saved('# 넣기\n\n참고 [[면접]] 뒤 [[온보기]]\n\n| 가 |\n| --- |\n| 나 |\n');
+
+  await page.getByRole('button', { name: '할 일 넣기' }).click();
+  await page.keyboard.type('전화하기');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '링크 넣기' }).click();
+  await options.first().waitFor();
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'].replace('.png', '-insert.png') });
+  await page.keyboard.type('없는 글');
+  await options.getByText("'없는 글' 새 문서로 연결").click();
+  await saved('# 넣기\n\n참고 [[면접]] 뒤 [[온보기]]\n- [ ] 전화하기\n- [ ] [[없는 글]]\n\n| 가 |\n| --- |\n| 나 |\n');
+
+  // 표의 칸을 고치다가 눌러도 표가 깨지지 않는다.
+  await editor(page).getByRole('cell', { name: '나' }).click();
+  await page.getByRole('button', { name: '할 일 넣기' }).click();
+  await page.keyboard.type('끝');
+  await saved('# 넣기\n\n참고 [[면접]] 뒤 [[온보기]]\n- [ ] 전화하기\n- [ ] [[없는 글]]\n\n| 가 |\n| --- |\n| 나 |\n\n- [ ] 끝\n');
+});
+
+test('본문을 누르지 않고 할 일을 넣으면 문서 끝에 들어간다', async () => {
+  const path = '넣기 끝.md';
+  github.push(path, () => '# 제목\n\n글\n');
+  const page = await join('지안', path);
+  await page.getByRole('button', { name: '할 일 넣기' }).click();
+  await page.keyboard.type('마무리');
+  await eventually(() => expect(github.read(path)).toBe('# 제목\n\n글\n- [ ] 마무리'));
+});
+
 // 앱을 다시 띄우므로 마지막에 둔다.
 test('저장하기 전에 서버가 강제로 꺼져도 쓴 글이 남는다', async () => {
   const page = await join('지안', '재시작.md');

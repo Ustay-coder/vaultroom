@@ -15,9 +15,11 @@ import { docUrl, showDocs, type Docs } from './docs.ts';
 import { setupAgents } from './agents.ts';
 import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
+import { belowToolbar, setupInsert, trackPlace } from './insert.ts';
 import { listTab } from './lists.ts';
 import { setupSearch } from './search.ts';
 import { showEdit } from './edited.ts';
+import { linkSuggestions } from './wikilinks.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -46,7 +48,7 @@ async function start() {
     clearTimeout(slow);
     $('#opening').hidden = true;
     $('#empty').hidden = false;
-    for (const id of ['#rename', '#image', '#save']) $(id).hidden = true;
+    for (const id of ['#rename', '#save']) $(id).hidden = true;
     return;
   }
   open(asked ?? defaultDoc, name, docs, folder, () => clearTimeout(slow));
@@ -179,7 +181,7 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
     };
     const goTo = (hash: string) => {
       const line = hash ? findHash(view.state.doc.toString().split('\n'), hash) : -1;
-      if (line >= 0) view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(line + 1).from, { y: 'start', yMargin: 80 }) });
+      if (line >= 0) view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(line + 1).from, { y: 'start', yMargin: 16 }) });
     };
     const follow = (link: Link) => {
       const target = resolve(link);
@@ -204,10 +206,14 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
         yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }),
         livePreview({ resolve, follow, fileUrl }),
         imageUpload(images),
+        linkSuggestions(() => ({ source: path, files: docs.files(), top: folder })),
+        belowToolbar,
         yCollab(text, provider.awareness),
       ],
     });
-    setupImageButton(view, images);
+    const place = trackPlace(view);
+    setupImageButton(view, images, place);
+    setupInsert(view, place);
     docs.onChange(() => view.dispatch({ effects: refreshPreview.of(null) }));
     goTo(decodeHash(location.hash.slice(1)));
     // 빈 문서는 바로 쓸 수 있게 한다. 글이 있는 문서는 읽으러 왔을 수 있어 커서를 두지 않는다.
