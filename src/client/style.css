@@ -24,8 +24,8 @@ button { cursor: pointer; }
 #key-login { display: grid; gap: 16px; }
 #login button, .button { background: var(--accent); color: var(--page); border-color: transparent; }
 .button { display: block; padding: 10px 12px; border-radius: 6px; text-align: center; text-decoration: none; }
-#agents, #members, #logout { display: block; padding: 4px 8px; border: 0; color: var(--quiet); font-size: 13px; }
-#agents { margin-top: 20px; }
+#deleted, #agents, #members, #logout { display: block; padding: 4px 8px; border: 0; color: var(--quiet); font-size: 13px; }
+#deleted { margin-top: 20px; }
 /* 접속한 사람이나 저장 글이 바뀌어도 단추가 움직이지 않게, 늘어나고 줄어드는 것은 모두 #about 안에 둔다. */
 header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
 header > button { flex: none; }
@@ -97,19 +97,21 @@ dialog p { margin: 0; font-size: 14px; color: var(--quiet); }
 #folder-note button { max-width: 100%; padding: 4px 10px; }
 @media (pointer: coarse) { #folder-note button { min-height: 40px; } }
 #name-error, #delete-error, #login-error { color: var(--error); }
-#agents-dialog, #members-dialog { width: min(640px, calc(100vw - 32px)); }
-#agents-dialog[open], #members-dialog[open] { display: grid; gap: 16px; }
-#agents-list, #members-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-#agents-list li, #members-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#agents-list button, #members-list button { flex: none; font-size: 14px; padding: 4px 10px; }
+#deleted-dialog, #agents-dialog, #members-dialog { width: min(640px, calc(100vw - 32px)); }
+#deleted-dialog[open], #agents-dialog[open], #members-dialog[open] { display: grid; gap: 16px; }
+#deleted-list, #agents-list, #members-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+#deleted-list li, #agents-list li, #members-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#deleted-list button, #agents-list button, #members-list button { flex: none; font-size: 14px; padding: 4px 10px; }
 #agents-list [data-sure], #members-list [data-sure] { color: var(--error); }
-#agents-list:empty, #members-list:empty { display: none; }
+#deleted-list:empty, #agents-list:empty, #members-list:empty { display: none; }
+#deleted-list { max-height: 50dvh; padding: 4px; margin: 0 -4px; overflow-y: auto; }
+@media (pointer: coarse) { #deleted-list button { min-height: 40px; } }
 #agents-form, #members-form { grid-template-columns: 1fr auto; align-items: end; }
-#agents-error, #members-error { color: var(--error); }
-#agents-error:empty, #members-error:empty { display: none; }
+#deleted-error, #agents-error, #members-error { color: var(--error); }
+#deleted-error:empty, #deleted-note:empty, #agents-error:empty, #members-error:empty { display: none; }
 #members-note:empty, #members-domain:empty { display: none; }
-#members-list span { min-width: 0; overflow-wrap: anywhere; }
-#members-list small { display: block; color: var(--quiet); }
+#deleted-list span, #members-list span { min-width: 0; overflow-wrap: anywhere; }
+#deleted-list small, #members-list small { display: block; color: var(--quiet); }
 #agent-token { display: grid; gap: 8px; min-width: 0; }
 #agent-setup { margin: 0; padding: 12px; overflow-x: auto; border-radius: 6px; background: var(--hover); font-size: 13px; line-height: 1.6; }
 #search-dialog { width: min(640px, calc(100vw - 32px)); margin-top: 10vh; padding: 16px; }

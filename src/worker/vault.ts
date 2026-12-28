@@ -4,7 +4,7 @@ import { folderPrefix, isDocPath, isFilePath, isImage, isInside, isNewDocPath, n
 import { addFile, blobSha, configOf, GitHubDoc, RemoteError, UnsupportedError } from './github.ts';
 import type { Env } from './index.ts';
 import { GitHubRepo, type Tree } from './repo.ts';
-import type { AgentToken, Member } from '../shared/protocol.ts';
+import type { AgentToken, DeletedDocs, Member } from '../shared/protocol.ts';
 import { admins, companyDomain, MemberStore } from './members.ts';
 import { TokenStore } from './tokens.ts';
 import { SearchIndex } from './search.ts';
@@ -206,6 +206,33 @@ export class Vault extends DurableObject<Env> {
     });
   }
 
+  /** 되살릴 수 있는 문서. 기록을 읽는 데 몇 초 걸릴 수 있어 다른 작업을 기다리게 하지 않는다. */
+  deleted(): Promise<Result<DeletedDocs>> {
+    return attempt(async () => {
+      const { docs, more } = await this.#repo.deleted(await this.#repo.tree());
+      return { docs: docs.filter(({ path }) => this.#isRestorable(path)).map(({ path, names, at }) => ({ path, names, at })), more };
+    });
+  }
+
+  /** 지운 문서를 같은 자리에 되돌린다. 지운 화면을 아직 열어 둔 사람도 바로 이어서 쓴다. */
+  restore(path: string, editor: string): Promise<Result<{ path: string }>> {
+    return this.#enqueue(async () => {
+      const tree = await this.#tree();
+      checkFree(tree, path);
+      const found = (await this.#repo.deleted(tree)).docs.find((doc) => doc.path === path);
+      if (!found || !this.#isRestorable(path)) throw new Refused('저장소 기록에서 이 문서를 찾지 못했습니다');
+      await this.#repo.restore(found, editor, (latest) => checkFree(latest, path));
+      this.#dropAlias(path);
+      const room = this.#row(path)?.room;
+      if (room) await this.#stub(room).pull();
+      return { path };
+    });
+  }
+
+  #isRestorable(path: string) {
+    return isDocPath(path) && this.#isShown(path);
+  }
+
   /** 옮기거나 지우기 전에, 웹에서 쓰던 글까지 저장소 기록에 남긴다. 문서를 맡은 편집 서버를 돌려준다. */
   async #flush(path: string): Promise<string | undefined> {
     const room = this.#row(path)?.room;
@@ -307,19 +334,21 @@ export class Vault extends DurableObject<Env> {
 
   /** 목록을 바꾸는 작업은 한 번에 하나만 돈다. */
   #enqueue<T extends object>(work: () => Promise<T>): Promise<Result<T>> {
-    const run = this.#running.then(async (): Promise<Result<T>> => {
-      try {
-        return { ok: true, ...(await work()) };
-      } catch (error) {
-        if (error instanceof Refused) return { ok: false, status: 409, message: error.message };
-        if (error instanceof UnsupportedError) return { ok: false, status: 422, message: error.message };
-        if (error instanceof RemoteError) return { ok: false, status: 502, message: error.message };
-        console.error('vault failed', error);
-        return { ok: false, status: 500, message: '작업을 끝내지 못했습니다. 잠시 뒤 다시 해 주세요' };
-      }
-    });
+    const run = this.#running.then(() => attempt(work));
     this.#running = run;
     return run;
+  }
+}
+
+async function attempt<T extends object>(work: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return { ok: true, ...(await work()) };
+  } catch (error) {
+    if (error instanceof Refused) return { ok: false, status: 409, message: error.message };
+    if (error instanceof UnsupportedError) return { ok: false, status: 422, message: error.message };
+    if (error instanceof RemoteError) return { ok: false, status: 502, message: error.message };
+    console.error('vault failed', error);
+    return { ok: false, status: 500, message: '작업을 끝내지 못했습니다. 잠시 뒤 다시 해 주세요' };
   }
 }
 

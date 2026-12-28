@@ -49,10 +49,14 @@ export const MAX_BYTES = 1_000_000;
 const SAVE_ID = /^Vaultroom-Save: (\S+)$/m;
 const EDITORS = /^편집: (.+)$/m;
 const MOVED = /^(.+?) (폴더 )?이름을 (.+)로 변경$/;
+const REMOVED = /^(.+) 삭제$/;
+const RESTORED = /^(.+) 되살림$/;
+const ADDED = /^.+ 추가$/;
 /** 이름을 여러 번 바꾼 문서에서 거슬러 올라갈 횟수. */
 const MAX_MOVES = 5;
 
-interface Commit {
+export interface Commit {
+  sha: string;
   commit: { message: string; author: { name: string; date: string } | null };
   parents: { sha: string }[];
 }
@@ -120,7 +124,7 @@ export class GitHubDoc implements RemoteDoc {
 
   /**
    * 저장소 기록에서 마지막으로 고친 사람과 시각을 찾는다.
-   * 이름 바꾸기와 그때 따라온 링크 수정은 글을 고친 일이 아니라서 건너뛰고, 옮기기 전 경로의 기록을 이어 본다.
+   * 이름 바꾸기와 그때 따라온 링크 수정, 삭제와 되살리기는 글을 고친 일이 아니라서 건너뛰고, 옮기기 전 경로의 기록을 이어 본다.
    */
   async lastEdit(): Promise<Edit | null> {
     let path = this.path;
@@ -132,9 +136,11 @@ export class GitHubDoc implements RemoteDoc {
       if (!res.ok) throw new RemoteError(`GitHub 이력을 읽지 못했습니다 (${res.status})`);
       const now = path;
       for (const commit of await res.json<Commit[]>()) {
-        const move = moveOf(commit.commit.message);
-        if (!move) return editOf(commit);
+        const { message } = commit.commit;
+        const move = moveOf(message);
+        if (!move && removedBy(message) === null && !isRestore(message)) return editOf(commit);
         moved ??= editOf(commit);
+        if (!move) continue;
         path = movedPath(now, { ...move, from: move.to, to: move.from });
         if (path === now) continue;
         from = commit.parents[0]?.sha ?? '';
@@ -156,11 +162,20 @@ function moveOf(message: string): Move | null {
   return from && to && EDITORS.test(message) ? { from, to, folder: !!folder } : null;
 }
 
+const byEditor = (message: string, headline: RegExp) => (EDITORS.test(message) ? headline.exec(message.split('\n', 1)[0]!) : null);
+
+/** 웹에서 문서를 지운 커밋이면 그 경로. */
+export const removedBy = (message: string): string | null => byEditor(message, REMOVED)?.[1] ?? null;
+const isRestore = (message: string) => byEditor(message, RESTORED) !== null;
+
+/** 웹에서 올린 커밋인가. 문서가 지워지는 웹 커밋은 removedBy로 알 수 있는 것뿐이다. */
+export const isOurs = (message: string) =>
+  SAVE_ID.test(message) || moveOf(message) !== null || [REMOVED, RESTORED, ADDED].some((headline) => byEditor(message, headline));
+
 /** 웹에서 저장한 커밋의 작성자는 토큰 주인이라, 메시지에 적은 이름을 쓴다. */
-function editOf({ commit }: Commit): Edit | null {
+export function editOf({ commit }: Commit): (Edit & { at: number }) | null {
   if (!commit.author) return null;
-  const ours = SAVE_ID.test(commit.message) || moveOf(commit.message);
-  const names = ours ? (EDITORS.exec(commit.message)?.[1]?.split(', ') ?? []) : [commit.author.name];
+  const names = isOurs(commit.message) ? (EDITORS.exec(commit.message)?.[1]?.split(', ') ?? []) : [commit.author.name];
   return { names, at: Date.parse(commit.author.date) };
 }
 
