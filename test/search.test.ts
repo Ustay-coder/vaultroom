@@ -1,7 +1,10 @@
 import { existsSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { nameDate, plainText, searchTerms, splitMatches, type SearchResult } from '../src/shared/search.ts';
+import type { GitHubRepo } from '../src/worker/repo.ts';
+import { SearchIndex } from '../src/worker/search.ts';
 import { ACCESS_KEY, startApp } from './app.ts';
 import { startFakeGitHub } from './fake-github.ts';
 
@@ -78,6 +81,58 @@ test('저장소에서 바뀌고 지워지고 생긴 문서를 다시 읽는다',
     expect(await paths('기록 2번')).not.toContain('회사/기록/2.md');
   });
   expect(await paths('기록 1번')).not.toContain('회사/기록/1.md');
+});
+
+test('이름을 바꾼 문서와 폴더를 바로 새 이름으로 찾는다', async () => {
+  const send = async (method: 'post' | 'patch', url: string, data: object) => expect((await page.request[method](`${app.url}${url}`, { data })).ok()).toBe(true);
+  await eventually(async () => expect((await search('기록')).state).toBe('ready'));
+  await send('patch', '/api/docs', { path: '회사/기록/3.md', to: '회사/기록/분기 보고.md' });
+  expect(await paths('분기 보고')).toEqual(['회사/기록/분기 보고.md']);
+  expect(await paths('기록 3번')).not.toContain('회사/기록/3.md');
+  await send('patch', '/api/folders', { path: '회사/기록', to: '회사/보관함' });
+  expect((await search('보관함')).total).toBe(119);
+  expect(await paths('보관함 분기')).toEqual(['회사/보관함/분기 보고.md']);
+
+  // 색인이 아직 모르는 새 문서는 바로 못 찾아도 읽는 중이라고 알린다.
+  github.push('회사/막 만든 글.md', () => '내용');
+  await send('patch', '/api/docs', { path: '회사/막 만든 글.md', to: '회사/고친 제목.md' });
+  const { found, state } = await search('고친 제목');
+  expect(found.length || state).not.toBe('ready');
+  await eventually(async () => expect(await paths('고친 제목')).toEqual(['회사/고친 제목.md']));
+});
+
+test('색인을 맞추는 사이에 이름을 바꿔도 옛 이름이 되살아나지 않는다', async () => {
+  const db = new DatabaseSync(':memory:');
+  const exec = (query: string, ...values: string[]) => {
+    const rows = db.prepare(query).all(...values);
+    return { toArray: () => rows, one: () => rows[0] };
+  };
+  const treeOf = (path: string) => ({ commit: path, hidden: [], entries: [{ path, mode: '100644', type: 'blob', sha: 's' }] });
+  const trees: ((path: string) => void)[] = [];
+  const reads: (() => void)[] = [];
+  const index = new SearchIndex(
+    { sql: { exec }, kv: { get: () => '', put: () => {} } } as unknown as DurableObjectStorage,
+    '',
+    { texts: () => new Promise((resolve) => reads.push(() => resolve(['내용']))) } as unknown as GitHubRepo,
+    () => new Promise((resolve) => trees.push((path) => resolve(treeOf(path)))),
+    () => true,
+  );
+  const names = () => index.find('내용').found.map((f) => f.path);
+  index.refresh();
+  trees[0]!('가.md');
+  await vi.waitFor(() => expect(reads).toHaveLength(1));
+  index.moved({ from: '가.md', to: '나.md' }, ['가.md']); // 내용을 읽는 사이
+  reads[0]!();
+  await vi.waitFor(() => expect(trees).toHaveLength(2));
+  expect(index.find('내용')).toMatchObject({ found: [], state: 'reading' });
+  index.moved({ from: '나.md', to: '다.md' }, ['나.md']); // 목록을 읽는 사이
+  trees[1]!('나.md');
+  await vi.waitFor(() => expect(trees).toHaveLength(3));
+  trees[2]!('다.md');
+  await vi.waitFor(() => expect(reads).toHaveLength(2));
+  reads[1]!();
+  await vi.waitFor(() => expect(names()).toEqual(['다.md']));
+  expect(index.find('다').state).toBe('ready');
 });
 
 test('단축키로 열고 키보드로 골라 문서를 연다', async () => {

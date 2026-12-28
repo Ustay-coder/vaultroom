@@ -1,3 +1,4 @@
+import { movedPath, type Move } from '../shared/links.ts';
 import { folderPrefix, titleOf } from '../shared/path.ts';
 import { nameDate, plainText, searchTerms, type Found, type SearchResult } from '../shared/search.ts';
 import { isReadableDoc, READ_BATCH, type GitHubRepo, type Tree } from './repo.ts';
@@ -18,6 +19,8 @@ export class SearchIndex {
   #failed = false;
   #left: number | null = null;
   #checkedAt = 0;
+  /** 이름을 바꾼 횟수. 색인을 맞추는 사이에 늘었으면 읽어 둔 목록은 옛것이다. */
+  #moves = 0;
   readonly #sql: SqlStorage;
   readonly #top: string;
 
@@ -54,6 +57,20 @@ export class SearchIndex {
         this.#running = false;
         this.#checkedAt = Date.now();
       });
+  }
+
+  /** 저장소에서 옮긴 문서를 다시 읽기 전에도 새 이름으로 찾게 한다. docs는 옮긴 문서의 옛 경로. */
+  moved(move: Move, docs: string[]) {
+    this.#moves++;
+    const known = new Set(this.#sql.exec<{ path: string }>('SELECT path FROM docs').toArray().map((doc) => doc.path));
+    for (const path of known) {
+      const to = movedPath(path, move);
+      if (to !== path) this.#sql.exec('UPDATE OR REPLACE docs SET path = ?, name = ? WHERE path = ?', to, this.#nameOf(to), path);
+    }
+    // 아직 읽지 못한 문서를 옮겼으면 다 읽을 때까지 기다리라고 알린다.
+    if (docs.some((path) => !known.has(path) && !known.has(movedPath(path, move)))) this.#left = null;
+    this.#checkedAt = 0;
+    this.refresh();
   }
 
   find(query: string): SearchResult {
@@ -102,8 +119,15 @@ export class SearchIndex {
     return (from > 1 || start ? '…' : '') + shown.slice(start, start + 200).trim();
   }
 
-  async #update() {
+  /** 찾을 때 견주는 이름. 모든 문서에 붙는 맨 위 폴더는 뺀다. */
+  #nameOf(path: string) {
+    return path.normalize('NFC').slice(this.#top.length).replace(/\.md$/, '').toLowerCase();
+  }
+
+  async #update(): Promise<void> {
+    const moves = this.#moves;
     const tree = await this.readTree();
+    if (moves !== this.#moves) return this.#update();
     const known = new Map(this.#sql.exec<{ path: string; sha: string }>('SELECT path, sha FROM docs').toArray().map((doc) => [doc.path, doc.sha]));
     const docs = tree.entries.filter((entry) => isReadableDoc(entry) && this.isShown(entry.path));
     const current = new Set(docs.map((doc) => doc.path));
@@ -114,10 +138,10 @@ export class SearchIndex {
     while (changed.length) {
       const batch = changed.splice(0, READ_BATCH);
       const texts = await this.repo.texts(batch);
+      if (moves !== this.#moves) return this.#update();
       for (const [n, { path, sha }] of batch.entries()) {
-        const name = path.normalize('NFC').slice(this.#top.length).replace(/\.md$/, '').toLowerCase();
         const text = texts[n]!.normalize('NFC').slice(0, MAX_CHARS);
-        this.#sql.exec('INSERT OR REPLACE INTO docs (path, sha, name, text) VALUES (?, ?, ?, ?)', path, sha, name, text);
+        this.#sql.exec('INSERT OR REPLACE INTO docs (path, sha, name, text) VALUES (?, ?, ?, ?)', path, sha, this.#nameOf(path), text);
       }
       this.#left = changed.length;
     }

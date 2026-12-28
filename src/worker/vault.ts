@@ -310,6 +310,7 @@ export class Vault extends DurableObject<Env> {
         this.#setRow(from, room, true);
       }
     });
+    this.#search.moved(move, docs);
     await Promise.all([...moving].filter((path) => rooms.has(path)).map((path) => this.#stub(rooms.get(path)!).moveTo(movedPath(path, move))));
     this.ctx.storage.kv.delete('move');
   }
