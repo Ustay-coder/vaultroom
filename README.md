@@ -127,9 +127,12 @@ push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문�
 | `src/worker/repo.ts` | 파일 목록을 읽고, 이동과 링크 수정을 커밋 하나로 올립니다. 지운 문서를 기록에서 찾아 되살립니다. |
 | `src/worker/mcp.ts` | 에이전트가 쓰는 MCP 서버입니다. 사람과 같은 편집 서버를 거쳐 문서를 고칩니다. |
 | `src/worker/search.ts` | 문서 내용을 Durable Object의 SQLite에 두고 검색합니다. 바뀐 문서만 다시 읽습니다. |
+| `src/worker/import.ts` | 옵시디언 플러그인이 보낸 볼트를 받아 GitHub에 넘깁니다. 플러그인은 임시 브랜치에만 쓸 수 있습니다. |
 | `src/worker/google.ts` | 구글 계정 로그인을 처리합니다. |
 | `src/worker/members.ts` | 들어올 수 있는 사람을 정합니다. 요청마다 확인합니다. |
 | `src/shared/links.ts` | 링크가 가리키는 파일을 찾고, 이름이 바뀌면 링크를 고칩니다. |
+| `src/shared/importing.ts` | 볼트를 다시 옮길 때 어느 쪽이 고쳤는지 가립니다. 웹의 글은 덮어쓰지 않습니다. |
+| `src/shared/pack.ts` | 파일을 Git이 받는 묶음으로 만듭니다. |
 | `src/shared/merge.ts` | 저장소에서 바뀐 자리만 찾아 편집 중인 문서에 넣습니다. 같은 곳을 고쳤으면 두 글을 줄로 나눕니다. |
 | `src/shared/rejoin.ts` | 끊겼던 화면과 서버의 문서를 같은 방법으로 맞춥니다. |
 

@@ -16,8 +16,8 @@ export class TokenStore {
   }
 
   async add(name: string, owner: string, email: string | null): Promise<string> {
-    const token = PREFIX + toHex(crypto.getRandomValues(new Uint8Array(32)));
-    this.sql.exec('INSERT INTO tokens (id, hash, name, owner, email, created_at) VALUES (?, ?, ?, ?, ?, ?)', crypto.randomUUID(), await hash(token), name, owner, email, Date.now());
+    const token = PREFIX + randomToken();
+    this.sql.exec('INSERT INTO tokens (id, hash, name, owner, email, created_at) VALUES (?, ?, ?, ?, ?, ?)', crypto.randomUUID(), await tokenHash(token), name, owner, email, Date.now());
     return token;
   }
 
@@ -31,10 +31,11 @@ export class TokenStore {
 
   async find(token: string): Promise<AgentToken | null> {
     if (!token.startsWith(PREFIX)) return null;
-    return this.sql.exec<AgentToken & Record<string, SqlStorageValue>>(`SELECT ${COLUMNS} FROM tokens WHERE hash = ?`, await hash(token)).toArray()[0] ?? null;
+    return this.sql.exec<AgentToken & Record<string, SqlStorageValue>>(`SELECT ${COLUMNS} FROM tokens WHERE hash = ?`, await tokenHash(token)).toArray()[0] ?? null;
   }
 }
 
 const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+export const randomToken = () => toHex(crypto.getRandomValues(new Uint8Array(32)));
 /** 토큰이 256비트 난수라서 느린 해시가 필요 없다. */
-const hash = async (token: string) => toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))));
+export const tokenHash = async (token: string) => toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))));

@@ -4,6 +4,7 @@ import { cleanName, finishLogin, startLogin } from './google.ts';
 import { admins, companyDomain, roleOf, type Role } from './members.ts';
 import { keyMatches, readSession, SESSION_COOKIE, sessionCookie, type Session } from './session.ts';
 import type { MemberList } from '../shared/protocol.ts';
+import { serveImport } from './import.ts';
 import { serveMcp } from './mcp.ts';
 import type { DocRoom } from './room.ts';
 import { roomName, vaultName, type Vault } from './vault.ts';
@@ -16,6 +17,8 @@ export interface Env {
   DOC_ROOM: DurableObjectNamespace<DocRoom>;
   VAULT: DurableObjectNamespace<Vault>;
   GITHUB_API_URL: string;
+  /** 이전할 때 묶음을 올리는 Git 주소. */
+  GITHUB_GIT_URL: string;
   GITHUB_REPO: string;
   GITHUB_BRANCH: string;
   GITHUB_TOKEN: string;
@@ -45,6 +48,8 @@ export default {
     const url = new URL(request.url);
     const setup = readSetup(env);
     if ('problem' in setup) return new Response(setup.problem, { status: 503 });
+    // 옵시디언의 요청은 출처가 이 사이트가 아니다. 쿠키를 보지 않으므로 다른 사이트가 불러도 얻는 것이 없다.
+    if (url.pathname.startsWith('/api/import/')) return serveImport(request, env, url);
     // 다른 사이트가 로그인된 브라우저를 빌려 편집하지 못하게 한다.
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return new Response('forbidden', { status: 403 });
@@ -70,6 +75,10 @@ export default {
       return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER) });
     }
     if (url.pathname === '/api/members') return role === 'admin' ? members(request, env, name) : new Response('관리자만 볼 수 있습니다', { status: 403 });
+    if (url.pathname === '/api/import-code' && request.method === 'POST') {
+      if (setup.login === 'google' && role !== 'admin') return new Response('관리자만 볼트를 옮길 수 있습니다', { status: 403 });
+      return Response.json({ code: await env.VAULT.getByName(vaultName(env)).addImportCode({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     if (url.pathname === '/api/docs') return docs(request, env, name);
     if (url.pathname === '/api/deleted') return deleted(request, env, name);
     if (url.pathname === '/api/folders' && request.method === 'PATCH') return renameFolder(request, env, name);

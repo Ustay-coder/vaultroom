@@ -54,6 +54,7 @@ const MOVED = /^(.+?) (폴더 )?이름을 (.+)로 변경$/;
 const REMOVED = /^(.+) 삭제$/;
 const RESTORED = /^(.+) 되살림$/;
 const ADDED = /^.+ 추가$/;
+const IMPORTED = /^옵시디언에서 .+ 옮김$/;
 /** 이름을 여러 번 바꾼 문서에서 거슬러 올라갈 횟수. */
 const MAX_MOVES = 5;
 
@@ -172,7 +173,7 @@ const isRestore = (message: string) => byEditor(message, RESTORED) !== null;
 
 /** 웹에서 올린 커밋인가. 문서가 지워지는 웹 커밋은 removedBy로 알 수 있는 것뿐이다. */
 export const isOurs = (message: string) =>
-  SAVE_ID.test(message) || moveOf(message) !== null || [REMOVED, RESTORED, ADDED].some((headline) => byEditor(message, headline));
+  SAVE_ID.test(message) || moveOf(message) !== null || [REMOVED, RESTORED, ADDED, IMPORTED].some((headline) => byEditor(message, headline));
 
 /** 웹에서 저장한 커밋의 작성자는 토큰 주인이라, 메시지에 적은 이름을 쓴다. */
 export function editOf({ commit }: Commit): (Edit & { at: number }) | null {

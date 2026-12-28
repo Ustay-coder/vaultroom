@@ -1,6 +1,10 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 type Files = Map<string, string>;
 interface TreeChange {
@@ -21,10 +25,23 @@ export async function startFakeGitHub(files: Record<string, string>, { empty = f
   const commits: { path: string; message: string }[] = [];
   const log: { sha: string; message: string; author: string; date: string }[] = [];
   let down = false;
+  /** 묶음을 받는 진짜 Git 저장소. 임시 브랜치만 여기 있고 본 브랜치는 store에 있다. */
+  const bare = mkdtempSync(join(tmpdir(), 'fake-github-'));
+  const git = (...args: string[]) => execFileSync('git', ['-C', bare, ...args], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
+  git('init', '-q', '--bare');
+  const packs: number[] = [];
   let beforeRefUpdate: (() => void) | null = null;
   /** 글이 아닌 파일은 이름표만 store에 두고 내용은 여기 둔다. */
   const binaries = new Map<string, Buffer>();
   const bytesOf = (text: string) => binaries.get(text) ?? Buffer.from(text);
+  /** 글이면 그대로, 아니면 이름표를 돌려준다. */
+  const keep = (bytes: Buffer) => {
+    const text = bytes.toString();
+    if (Buffer.from(text).equals(bytes)) return text;
+    const label = `binary ${binaries.size}`;
+    binaries.set(label, bytes);
+    return label;
+  };
   const sha = (text: string) => {
     const bytes = bytesOf(text);
     const id = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
@@ -44,11 +61,18 @@ export async function startFakeGitHub(files: Record<string, string>, { empty = f
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://x');
     const send = (status: number, body?: unknown, headers = {}) => res.writeHead(status, headers).end(body && JSON.stringify(body));
-    let raw = '';
-    for await (const chunk of req) raw += chunk;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks);
     if (down) return send(503);
+    if (url.pathname === '/o/r.git/git-receive-pack') {
+      if (req.headers.authorization !== `Basic ${btoa('x-access-token:test-token')}`) return send(401);
+      const { stdout } = spawnSync('git', ['receive-pack', '--stateless-rpc', bare], { input: raw, maxBuffer: 1 << 28 });
+      packs.push(raw.length);
+      return res.writeHead(200).end(stdout);
+    }
     if (req.headers.authorization !== 'Bearer test-token') return send(401);
-    const input = raw ? JSON.parse(raw) : null;
+    const input = raw.length ? JSON.parse(raw.toString()) : null;
 
     if (url.pathname === '/graphql') {
       const found = [...(input.query as string).matchAll(/(d\d+): object\(oid: "(\w+)"\)/g)];
@@ -82,9 +106,16 @@ export async function startFakeGitHub(files: Record<string, string>, { empty = f
       if (req.headers['if-none-match'] === `"${head}"`) return send(304);
       return send(200, { object: { sha: head } }, { etag: `"${head}"` });
     }
+    const staging = /^\/git\/refs?\/(heads\/vaultroom-import-[\w-]+)$/.exec(route)?.[1];
+    if (staging) {
+      const id = git('for-each-ref', '--format=%(objectname)', `refs/${staging}`).toString().trim();
+      if (!id) return send(404);
+      if (req.method === 'DELETE') git('update-ref', '-d', `refs/${staging}`);
+      return req.method === 'DELETE' ? send(204) : send(200, { object: { sha: id } });
+    }
     if (route.startsWith('/git/blobs/')) return send(200, { content: Buffer.from(blobs.get(route.slice(11))!).toString('base64') });
     if (route === '/git/trees') {
-      const tree = new Map(history.get(input.base_tree)!);
+      const tree = new Map(history.get(input.base_tree) ?? trees.get(input.base_tree)!);
       for (const change of input.tree as TreeChange[]) {
         if (change.sha === null) {
           if (!tree.delete(change.path)) return send(422);
@@ -93,6 +124,11 @@ export async function startFakeGitHub(files: Record<string, string>, { empty = f
       const id = `t${++count}`;
       trees.set(id, tree);
       return send(201, { sha: id });
+    }
+    if (route.startsWith('/git/trees/') && !history.has(route.slice(11))) {
+      const rows = git('ls-tree', route.slice(11)).toString().trim().split('\n').map((row) => row.split(/\s/));
+      for (const [, , id] of rows) if (!blobs.has(id!)) blobs.set(id!, keep(git('cat-file', 'blob', id!)));
+      return send(200, { truncated: false, tree: rows.map(([mode, type, id, path]) => ({ mode, type, sha: id, path })) });
     }
     if (route.startsWith('/git/trees/')) {
       const tree = [...history.get(route.slice(11))!].map(([path, text]) => ({ path, mode: '100644', type: 'blob', sha: sha(text) }));
@@ -130,9 +166,7 @@ export async function startFakeGitHub(files: Record<string, string>, { empty = f
     }
     if (current !== undefined && !input.sha) return send(422);
     if (input.sha && (current === undefined || input.sha !== sha(current))) return send(409);
-    const bytes = Buffer.from(input.content, 'base64');
-    let text = bytes.toString();
-    if (!Buffer.from(text).equals(bytes)) binaries.set((text = `binary ${binaries.size}`), bytes);
+    const text = keep(Buffer.from(input.content, 'base64'));
     store.set(path, text);
     empty = false;
     advance(path, input.message);
@@ -143,6 +177,10 @@ export async function startFakeGitHub(files: Record<string, string>, { empty = f
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     commits,
+    /** 받은 묶음의 크기. */
+    packs,
+    /** 남아 있는 임시 브랜치 수. */
+    staging: () => git('for-each-ref').toString().split('\n').filter(Boolean).length,
     paths: () => [...store.keys()],
     read: (path: string) => store.get(path),
     bytes: (path: string) => bytesOf(store.get(path)!),
@@ -158,6 +196,9 @@ export async function startFakeGitHub(files: Record<string, string>, { empty = f
     setDown: (value: boolean) => (down = value),
     /** 이름 바꾸기 커밋이 올라가기 직전에 끼어든다. */
     onceBeforeRefUpdate: (run: () => void) => (beforeRefUpdate = run),
-    close: () => server.close(),
+    close: () => {
+      server.close();
+      rmSync(bare, { recursive: true });
+    },
   };
 }
