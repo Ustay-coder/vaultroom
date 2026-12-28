@@ -19,6 +19,7 @@ import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
 import { belowToolbar, setupInsert, trackPlace } from './insert.ts';
 import { listTab } from './lists.ts';
+import { rejoinOffline } from './reconnect.ts';
 import { setupSearch } from './search.ts';
 import { showEdit } from './edited.ts';
 import { overlapMarks, showOverlaps } from './overlaps.ts';
@@ -160,6 +161,7 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
     encoding.writeVarString(encoder, command);
     provider.ws?.send(encoding.toUint8Array(encoder));
   };
+  rejoinOffline(provider, (clashes) => send(`clash:${JSON.stringify(clashes)}`));
   $('#rename').onclick = () => docs.askRename(path);
   $('#delete').onclick = () => docs.askDelete(path);
   $('#save').onclick = () => send('save');

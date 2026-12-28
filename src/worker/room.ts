@@ -3,8 +3,8 @@ import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { hunksBetween } from '../shared/merge.ts';
-import { findRange } from '../shared/range.ts';
+import { hunksBetween, type Clash } from '../shared/merge.ts';
+import { findRange, rangeAt, type TextRange } from '../shared/range.ts';
 import {
   MESSAGE_AWARENESS,
   MESSAGE_COMMAND,
@@ -50,6 +50,8 @@ const CHUNK = 1_000_000;
 const SYNC_CHUNK = 250_000;
 const COMPACT_AFTER = 200;
 const MAX_RETRY_MS = 600_000;
+/** 화면 하나가 한 번에 알릴 수 있는 겹친 곳. */
+const MAX_CLASHES = 200;
 
 /** 문서 하나의 편집 서버. 접속자의 입력을 합치고 저장소와 맞춘다. */
 export class DocRoom extends DurableObject<Env> {
@@ -261,6 +263,7 @@ export class DocRoom extends DurableObject<Env> {
 
   async #command(command: Command, name: string) {
     const [kind, keep, id] = command.split(':');
+    if (kind === 'clash') return this.#addClashes(JSON.parse(command.slice(kind.length + 1)) as Clash[], name);
     if (kind === 'settle') return this.#settle(id!, keep as Keep, name);
     if (command === 'restore') restoreRemoved(this.#sync);
     await this.#enqueue(true).catch(() => {});
@@ -280,6 +283,27 @@ export class DocRoom extends DurableObject<Env> {
     if ((from === 0 || text[from - 1] === '\n') && text[to] === '\n') to++;
     else if (to === text.length && text[from - 1] === '\n') from--;
     this.#doc.transact(() => this.#text.delete(from, to - from), new ServerEdit(name));
+  }
+
+  /** 끊긴 화면이 다시 들어오며 알려 준 겹친 곳. 글은 이미 두 줄로 나뉘어 들어왔다. */
+  #addClashes(clashes: Clash[], name: string) {
+    const others = (names: string[]) => names.filter((each) => each !== name);
+    const unsaved = others(this.#sync.editors);
+    const { edit, base } = this.#sync;
+    const saved = edit && edit.sha === base?.sha ? others(edit.names) : [];
+    const names = unsaved.length ? unsaved : saved;
+    // 화면이 보낸 값을 그대로 저장하지 않고, 문서에서 찾은 자리로 다시 만든다.
+    const check = (range: TextRange | null) => {
+      const at = range && findRange(this.#doc, range);
+      return at && rangeAt(this.#text, at.from, at.to);
+    };
+    for (const clash of clashes.slice(0, MAX_CLASHES)) {
+      const [web, outside] = [check(clash.web), check(clash.outside)];
+      if (!!web !== !!clash.web || !!outside !== !!clash.outside || !(web || outside)) continue;
+      this.#sync.overlaps.push({ id: crypto.randomUUID(), web: { names, range: web }, outside: { names: name ? [name] : [], range: outside }, offline: true });
+    }
+    this.#persistSync();
+    this.#announce();
   }
 
   #dropOverlaps(gone: Overlap[]) {

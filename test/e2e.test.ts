@@ -19,7 +19,7 @@ tags: [회의, 채용]
 
 - [ ] 할 일 #태그
 `;
-const docs = ['동시.md', '충돌.md', '삭제.md', '장애.md', '재시작.md', '보기.md', '접속.md'];
+const docs = ['동시.md', '충돌.md', '삭제.md', '장애.md', '재시작.md', '보기.md', '접속.md', '끊김.md'];
 const system = '/usr/bin/google-chrome';
 
 let github: Awaited<ReturnType<typeof startFakeGitHub>>;
@@ -186,6 +186,38 @@ test('같은 자리를 고치면 두 줄로 남기고, 어디가 겹쳤는지 �
   await mate.keyboard.press('Backspace');
   for (const each of [page, mate]) await each.locator('#overlaps').waitFor({ state: 'hidden' });
   await eventually(() => expect(github.read('충돌.md')).toBe(ORIGINAL.replace(line, `${kept} 웹`)));
+});
+
+test('끊긴 채 쓴 글이 그사이 다른 사람이 쓴 글과 겹치면 붙이지 않고 두 줄로 남겨 알린다', async () => {
+  const [a, b] = await Promise.all([join('지안', '끊김.md'), join('민수', '끊김.md')]);
+  await Promise.all([a, b].map((page) => editor(page).getByText('외부 공유 금지').waitFor()));
+  await a.context().setOffline(true);
+  await editor(a).getByText('외부 공유 금지').dblclick({ position: { x: 40, y: 12 } });
+  await a.keyboard.type('내부');
+  await typeAfter(a, '항목 하나', ' 끊긴 채 쓴 글');
+  await editor(b).getByText('외부 공유 금지').dblclick({ position: { x: 40, y: 12 } });
+  await b.keyboard.type('팀외');
+  await eventually(() => expect(github.read('끊김.md')).toContain('팀외'));
+  expect(await editor(b).textContent()).not.toContain('내부');
+  await a.context().setOffline(false);
+
+  for (const page of [a, b]) {
+    await page.getByText('두 글을 모두 남겼습니다').waitFor({ timeout: 15_000 });
+    expect(await page.locator('#overlaps .side').allTextContents()).toEqual([
+      expect.stringMatching(/^민수 \(그사이 고침\).*팀외/),
+      expect.stringMatching(/^지안 \(연결이 끊긴 동안 고침\).*내부/),
+    ]);
+  }
+  const line = ORIGINAL.split('\n').find((each) => each.includes('외부 공유 금지'))!;
+  const merged = ORIGINAL.replace('항목 하나', '항목 하나 끊긴 채 쓴 글');
+  await eventually(() => expect(github.read('끊김.md')).toBe(merged.replace(line, `${line.replace('외부', '팀외')}\n${line.replace('외부', '내부')}`)));
+
+  await a.locator('#overlaps .vr-outside button').click();
+  await b.locator('#overlaps').waitFor({ state: 'hidden' });
+  // 다시 이어진 뒤에도 평소처럼 함께 쓴다.
+  await typeAfter(a, '항목 하나', ' 이어서');
+  await editor(b).getByText('이어서').waitFor();
+  await eventually(() => expect(github.read('끊김.md')).toBe(merged.replace(line, line.replace('외부', '내부')).replace('쓴 글', '쓴 글 이어서')));
 });
 
 test('새 문서를 만들면 본문을 누르지 않고 바로 쓸 수 있다', async () => {
