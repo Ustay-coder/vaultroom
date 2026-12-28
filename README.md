@@ -75,7 +75,7 @@ npm run dev
 
 ## 에이전트 연결하기
 
-왼쪽 아래 **에이전트 연결**에서 토큰을 만들면 Claude Code와 Codex에 넣을 설정이 나옵니다. 다른 MCP 클라이언트는 주소 `/mcp`와 헤더 `Authorization: Bearer 토큰`을 쓰면 됩니다.
+왼쪽 아래 **에이전트 연결**에서 토큰을 만들면 Claude Code와 Codex에 넣을 설정이 복사 버튼과 함께 나옵니다. 다른 MCP 클라이언트는 주소 `/mcp`와 헤더 `Authorization: Bearer 토큰`을 쓰면 됩니다.
 
 클라우드에서 도는 Claude Code는 저장소의 `.mcp.json`을 읽습니다. 파일에는 주소만 적습니다.
 

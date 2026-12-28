@@ -123,9 +123,9 @@
         <button>토큰 만들기</button>
       </form>
       <p id="agents-error" role="alert"></p>
-      <section id="agent-token" role="status" hidden>
-        <p>토큰은 지금만 볼 수 있습니다. 가진 사람은 모든 문서를 고칠 수 있으니 채팅이나 문서에 올리지 마세요.</p>
-        <pre id="agent-setup" tabindex="0" aria-label="연결 방법"></pre>
+      <section id="agent-token" tabindex="-1" aria-label="연결 방법" aria-describedby="agent-warning" hidden>
+        <p id="agent-warning">토큰은 지금만 볼 수 있습니다. 가진 사람은 모든 문서를 고칠 수 있으니 채팅이나 문서에 올리지 마세요.</p>
+        <div id="agent-setup"></div>
       </section>
       <div class="actions"><button id="agents-close" type="button">닫기</button></div>
     </dialog>
