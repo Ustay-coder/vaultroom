@@ -8,6 +8,7 @@ import { findRange, rangeAt, type TextRange } from '../shared/range.ts';
 import {
   MESSAGE_AWARENESS,
   MESSAGE_COMMAND,
+  MESSAGE_ECHO,
   MESSAGE_QUERY_AWARENESS,
   MESSAGE_STATUS,
   MESSAGE_SYNC,
@@ -230,6 +231,8 @@ export class DocRoom extends DurableObject<Env> {
         this.#onAwareness(ws, decoding.readVarUint8Array(decoder));
       } else if (type === MESSAGE_COMMAND) {
         await this.#command(decoding.readVarString(decoder) as Command, (ws.deserializeAttachment() as Connection).name);
+      } else if (type === MESSAGE_ECHO) {
+        ws.send(data);
       } else if (type !== MESSAGE_QUERY_AWARENESS) {
         ws.close(1003, 'unknown message');
       }

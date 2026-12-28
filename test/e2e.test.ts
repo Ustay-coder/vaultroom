@@ -19,7 +19,7 @@ tags: [회의, 채용]
 
 - [ ] 할 일 #태그
 `;
-const docs = ['동시.md', '충돌.md', '삭제.md', '장애.md', '재시작.md', '보기.md', '접속.md', '끊김.md'];
+const docs = ['동시.md', '충돌.md', '삭제.md', '장애.md', '재시작.md', '보기.md', '접속.md', '끊김.md', '보관.md'];
 const system = '/usr/bin/google-chrome';
 
 let github: Awaited<ReturnType<typeof startFakeGitHub>>;
@@ -218,6 +218,80 @@ test('끊긴 채 쓴 글이 그사이 다른 사람이 쓴 글과 겹치면 붙�
   await typeAfter(a, '항목 하나', ' 이어서');
   await editor(b).getByText('이어서').waitFor();
   await eventually(() => expect(github.read('끊김.md')).toBe(merged.replace(line, line.replace('외부', '내부')).replace('쓴 글', '쓴 글 이어서')));
+});
+
+test('끊긴 채 쓰고 창을 닫아도, 다시 열면 그사이 바뀐 글과 맞춰 보낸다', async () => {
+  const open = (page: Page, doc: string) => page.goto(`${app.url}/?doc=${encodeURIComponent(doc)}`);
+  const notice = (page: Page) => page.locator('#unsent');
+  /** 끊긴 채 쓰고 창을 닫은 다음, 인터넷이 이어진 새 창을 준다. */
+  const writeAndClose = async (page: Page, visible: string, text: string) => {
+    const context = page.context();
+    await context.setOffline(true);
+    await typeAfter(page, visible, text);
+    await page.getByText('쓴 글은 이 기기에 보관했습니다').waitFor();
+    const next = await context.newPage();
+    await page.close();
+    await context.setOffline(false);
+    return next;
+  };
+  const [a, b] = await Promise.all([join('지안', '보관.md'), join('민수', '보관.md')]);
+  await Promise.all([a, b].map((page) => editor(page).getByText('외부 공유 금지').waitFor()));
+
+  // 같은 문서를 다시 열면 바로 보내고, 겹친 곳은 두 줄로 남긴다.
+  const second = await writeAndClose(a, '외부 공유 금지', ' 닫기 전에 쓴 글');
+  await typeAfter(b, '외부 공유 금지', ' 그사이 쓴 글');
+  await eventually(() => expect(github.read('보관.md')).toContain('그사이 쓴 글'));
+  expect(github.read('보관.md')).not.toContain('닫기 전에');
+  await open(second, '보관.md');
+  await second.getByText('두 글을 모두 남겼습니다').waitFor();
+  const line = ORIGINAL.split('\n').find((each) => each.includes('외부 공유 금지'))!;
+  const both = ORIGINAL.replace(line, `${line} 그사이 쓴 글\n${line} 닫기 전에 쓴 글`);
+  await eventually(() => expect(github.read('보관.md')).toBe(both));
+  expect(await notice(second).isHidden()).toBe(true);
+
+  // 다른 문서를 열면 알리고, 그사이 이름이 바뀌었어도 링크를 누르면 찾아가 보낸다.
+  const third = await writeAndClose(second, '항목 하나', ' 또 쓴 글');
+  await choose(b, '이름 바꾸기');
+  await b.getByLabel('문서 이름').fill('보관 새 이름');
+  await b.keyboard.press('Enter');
+  await eventually(() => expect(github.read('보관 새 이름.md')).toBe(both));
+  await open(third, '홈.md');
+  await notice(third).getByRole('link', { name: '보관' }).click();
+  await eventually(() => expect(github.read('보관 새 이름.md')).toBe(both.replace('항목 하나', '항목 하나 또 쓴 글')));
+  expect(new URL(third.url()).searchParams.get('doc')).toBe('보관 새 이름.md');
+  await open(third, '홈.md');
+  await editor(third).waitFor();
+  expect(await notice(third).isHidden()).toBe(true);
+
+  // 원래 문서를 찾지 못하면 다른 문서에 섞지 않고 복사하게 한다.
+  await open(third, '보관 새 이름.md');
+  await editor(third).waitFor();
+  const last = await writeAndClose(third, '항목_둘', ' 못 보낸 글');
+  await open(last, '홈.md');
+  await notice(last).waitFor();
+  await last.evaluate(`new Promise((done) => {
+    indexedDB.open('vaultroom').onsuccess = ({ target }) => {
+      const store = target.result.transaction('unsent', 'readwrite').objectStore('unsent');
+      store.getAll().onsuccess = ({ target }) => (store.put({ ...target.result[0], room: '없는 방' }).onsuccess = done);
+    };
+  }).then(() => null)`);
+  await notice(last).getByRole('link', { name: '보관 새 이름' }).click();
+  await notice(last).getByText('원래 문서를 찾지 못해').waitFor();
+  expect(await notice(last).locator('pre').textContent()).toContain('못 보낸 글');
+  expect(await editor(last).textContent()).not.toContain('못 보낸 글');
+  await notice(last).getByRole('button', { name: '버리기' }).click();
+  await notice(last).getByRole('button', { name: '정말 버리기' }).click();
+  await notice(last).waitFor({ state: 'hidden' });
+});
+
+test('브라우저가 글을 보관하지 못하면 창을 닫지 말라고 알린다', async () => {
+  const page = await join('지안', '접속.md', (each) => each.addInitScript('IDBFactory.prototype.open = () => { throw new Error("막힘"); }'));
+  await editor(page).waitFor();
+  await page.context().setOffline(true);
+  await typeAfter(page, '항목 하나', ' 보관 못 함');
+  await page.getByText('연결될 때까지 창을 닫지 마세요').waitFor();
+  await page.context().setOffline(false);
+  await eventually(() => expect(github.read('접속.md')).toContain('보관 못 함'));
 });
 
 test('새 문서를 만들면 본문을 누르지 않고 바로 쓸 수 있다', async () => {

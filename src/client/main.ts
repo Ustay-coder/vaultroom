@@ -19,10 +19,12 @@ import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
 import { belowToolbar, setupInsert, trackPlace } from './insert.ts';
 import { listTab } from './lists.ts';
-import { rejoinOffline } from './reconnect.ts';
+import { loadKept, type Kept } from './kept.ts';
+import { rejoinOffline, type Keeping } from './reconnect.ts';
 import { setupSearch } from './search.ts';
 import { showEdit } from './edited.ts';
 import { overlapMarks, showOverlaps } from './overlaps.ts';
+import { chosen, showUnsent } from './unsent.ts';
 import { linkSuggestions } from './wikilinks.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -47,17 +49,20 @@ async function start() {
   if (admin) setupMembers();
   showOpening('문서를 불러오는 중입니다.');
   const slow = window.setTimeout(() => showOpening('문서를 불러오는 데 오래 걸리고 있습니다.', KEPT), SLOW_MS);
-  const docs = await showDocs(folder);
-  const asked = new URLSearchParams(location.search).get('doc');
+  const [docs, left] = await Promise.all([showDocs(folder), loadKept(name)]);
+  const unsent = chosen(left);
+  const asked = unsent?.path ?? new URLSearchParams(location.search).get('doc');
   // 목록을 못 읽었으면 기본 문서가 없다고 단정하지 않는다.
   if (asked === null && docs.has(defaultDoc) === false) {
     clearTimeout(slow);
     $('#opening').hidden = true;
     $('#empty').hidden = false;
     for (const id of ['#more', '#save']) $(id).hidden = true;
+    showUnsent(left);
     return;
   }
-  open(asked ?? defaultDoc, name, docs, folder, () => clearTimeout(slow));
+  if (unsent) history.replaceState(null, '', docUrl(unsent.path));
+  open(asked ?? defaultDoc, name, docs, folder, left, unsent, () => clearTimeout(slow));
 }
 
 const KEPT = '저장된 글은 지워지지 않았습니다. 계속 다시 불러오고 있고, 연결되면 저절로 열립니다.';
@@ -103,8 +108,8 @@ function showLogin(kind: string) {
   });
 }
 
-/** settled는 문서가 열렸거나 못 여는 이유를 알았을 때 부른다. */
-function open(path: string, name: string, docs: Docs, folder: string, settled: () => void) {
+/** left는 전에 보내지 못한 글이고, unsent는 그중 지금 보내려고 고른 글이다. settled는 문서가 열렸거나 못 여는 이유를 알았을 때 부른다. */
+function open(path: string, name: string, docs: Docs, folder: string, left: Kept[], unsent: Kept | undefined, settled: () => void) {
   if (!isDocPath(path) || !isInside(path, folder)) {
     settled();
     return void (document.body.textContent = '열 수 없는 문서 경로입니다.');
@@ -118,7 +123,10 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
 
   const doc = new Y.Doc();
   const text = doc.getText('md');
-  const provider = new WebsocketProvider(`${location.origin.replace(/^http/, 'ws')}/ws`, encodeURIComponent(path), doc, { disableBc: true });
+  const provider = new WebsocketProvider(`${location.origin.replace(/^http/, 'ws')}/ws`, encodeURIComponent(path), doc, {
+    disableBc: true,
+    params: unsent ? { room: unsent.room } : {},
+  });
   const color = COLORS[doc.clientID % COLORS.length]!;
   provider.awareness.setLocalStateField('user', { name, color, colorLight: `${color}33` });
 
@@ -126,12 +134,13 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
   let opened = false;
   let editor: EditorView | null = null;
   let problem: SaveError | null = null;
+  let keeping = (): Keeping => 'none';
   const render = () => {
     const save = room?.save;
     // 장애 중에 다시 저장해 보는 동안에는 안내를 그대로 둔다.
     if (save?.kind === 'error') problem = save;
     else if (save?.kind !== 'saving') problem = null;
-    renderStatus(room, provider.wsconnected, opened, problem);
+    renderStatus(room, provider.wsconnected, opened, problem, keeping());
     if (opened || !problem) return;
     settled();
     if (problem.retry) showOpening('저장소에 연결하지 못해 문서를 아직 열지 못했습니다.', KEPT, problem.message);
@@ -161,7 +170,12 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
     encoding.writeVarString(encoder, command);
     provider.ws?.send(encoding.toUint8Array(encoder));
   };
-  rejoinOffline(provider, (clashes) => send(`clash:${JSON.stringify(clashes)}`));
+  keeping = rejoinOffline(provider, {
+    where: () => ({ name, path, room: room!.room }),
+    left,
+    onClash: (clashes) => send(`clash:${JSON.stringify(clashes)}`),
+    onChange: render,
+  });
   $('#rename').onclick = () => docs.askRename(path);
   $('#delete').onclick = () => docs.askDelete(path);
   $('#save').onclick = () => send('save');
@@ -180,6 +194,7 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
   provider.once('sync', () => {
     opened = true;
     settled();
+    showUnsent(left, unsent);
     $('#opening').hidden = true;
     render();
     const resolve = (link: Link) => {
@@ -244,12 +259,17 @@ function decodeHash(hash: string) {
 
 type SaveError = Extract<SaveState, { kind: 'error' }>;
 
-function renderStatus(room: RoomStatus | null, connected: boolean, opened: boolean, problem: SaveError | null) {
+function renderStatus(room: RoomStatus | null, connected: boolean, opened: boolean, problem: SaveError | null, keeping: Keeping) {
   const save = room?.save;
   const SAVE = { saved: '저장됨', dirty: '닫아도 자동 저장됩니다', saving: '저장하는 중', removed: '저장 안 됨', error: '저장소 오류' };
+  const OFFLINE: Record<Keeping, string> = {
+    none: '연결 중. 쓴 글은 연결되면 보냅니다',
+    kept: '연결 중. 쓴 글은 이 기기에 보관했습니다',
+    failed: '연결 중. 연결될 때까지 창을 닫지 마세요',
+  };
   const statusText = () => {
     if (!opened) return problem ? '문서를 열지 못함' : '불러오는 중';
-    if (!connected) return '연결 중. 쓴 글은 연결되면 보냅니다';
+    if (!connected) return OFFLINE[keeping];
     if (!room) return '불러오는 중';
     if (problem) return SAVE.error;
     return room.isNew && room.save.kind === 'saved' ? '아직 없는 문서입니다. 쓰면 만들어집니다.' : SAVE[room.save.kind];

@@ -61,7 +61,12 @@ header > button { flex: none; }
 #editor:empty { padding: 0; }
 @keyframes appear { from { visibility: hidden; } }
 .notice pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
-#overlaps p { word-break: keep-all; }
+#overlaps p, #unsent p { word-break: keep-all; }
+#unsent ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+#unsent li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+#unsent li > a { overflow-wrap: anywhere; }
+#unsent li > button { margin-left: auto; padding: 4px 10px; font-size: 14px; }
+#unsent .copy { flex: 1 0 100%; }
 #overlaps ul { display: grid; gap: 12px; max-height: 50dvh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 #overlaps li { display: grid; gap: 8px; }
 .side { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 8px 12px; border-left: 3px solid var(--tone); border-radius: 4px; background: var(--page); }
