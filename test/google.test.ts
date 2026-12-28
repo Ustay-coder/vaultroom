@@ -203,6 +203,7 @@ test('관리자가 아니면 구성원을 보거나 바꿀 수 없고, 잘못된
   expect((await company.get(url)).status()).toBe(403);
   expect((await company.post(url, { data: { email: 'x@gmail.com' } })).status()).toBe(403);
   expect((await company.delete(url, { data: { email: 'x@gmail.com' } })).status()).toBe(403);
+  expect((await company.post(`${app.url}/api/import-code`)).status()).toBe(403);
 
   const { request: boss } = await signIn(admin);
   const add = (email: string) => boss.post(url, { data: { email } }).then((res) => res.status());

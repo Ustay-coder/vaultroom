@@ -20,6 +20,8 @@ export interface Tree {
 
 /** 한 번에 읽는 문서 수. 많으면 GitHub가 응답을 만들다 시간을 넘긴다. */
 export const READ_BATCH = 50;
+/** 트리를 만드는 요청 하나에 넣는 변경 수. 수천 개를 한 번에 넣으면 제한 시간을 넘길 수 있다. */
+const TREE_BATCH = 500;
 const MAX_ROUNDS = 3;
 
 /**
@@ -158,6 +160,32 @@ export class GitHubRepo {
     throw new RemoteError('저장소가 계속 바뀌어 되살리지 못했습니다. 잠시 뒤 다시 해 주세요');
   }
 
+  /** 임시로 맡긴 커밋과 그 안의 내용. 맡긴 것이 없으면 null. */
+  async staged(branch: string): Promise<{ commit: string; ids: Set<string> } | null> {
+    const res = await this.#request(`/git/ref/heads/${branch}`);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new RemoteError(`GitHub에서 맡긴 파일을 읽지 못했습니다 (${res.status})`);
+    const commit = (await res.json<{ object: { sha: string } }>()).object.sha;
+    const { truncated, tree } = await this.#json<{ truncated: boolean; tree: Entry[] }>('맡긴 파일을 읽지', `/git/trees/${commit}`);
+    if (truncated) throw new UnsupportedError('볼트에 파일이 너무 많아 한 번에 옮길 수 없습니다');
+    return { commit, ids: new Set(tree.map((entry) => entry.sha)) };
+  }
+
+  async dropStaged(branch: string): Promise<void> {
+    await this.#request(`/git/refs/heads/${branch}`, { method: 'DELETE' });
+  }
+
+  /** 이미 저장소에 있는 내용을 여러 경로에 커밋 하나로 넣는다. 그사이 다른 커밋이 생기면 plan을 다시 부른다. */
+  async place(plan: (tree: Tree) => { path: string; sha: string }[], message: (count: number) => string): Promise<void> {
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const tree = await this.tree();
+      const files = plan(tree);
+      if (!files.length) return;
+      if (await this.#publish(await this.#commit('파일을 옮기지', tree, files.map(({ path, sha }) => ({ path, mode: '100644', type: 'blob', sha })), message(files.length)))) return;
+    }
+    throw new RemoteError('저장소가 계속 바뀌어 옮기지 못했습니다. 잠시 뒤 다시 눌러 주세요');
+  }
+
   /** 이름을 바꾸면 내용이 달라지는 문서와 그 새 내용. */
   async #relink(tree: Tree, move: Move): Promise<Map<string, string>> {
     const paths = tree.entries.map((e) => e.path);
@@ -217,8 +245,11 @@ export class GitHubRepo {
 
   /** tree에서 changes만 바꾼 커밋을 만든다. publish하기 전에는 아무에게도 보이지 않는다. */
   async #commit(what: string, tree: Tree, changes: object[], message: string): Promise<string> {
-    const next = await this.#json<{ sha: string }>(what, '/git/trees', { base_tree: tree.commit, tree: changes });
-    return (await this.#json<{ sha: string }>(what, '/git/commits', { message, tree: next.sha, parents: [tree.commit] })).sha;
+    let next = tree.commit;
+    for (let i = 0; i < changes.length; i += TREE_BATCH) {
+      next = (await this.#json<{ sha: string }>(what, '/git/trees', { base_tree: next, tree: changes.slice(i, i + TREE_BATCH) })).sha;
+    }
+    return (await this.#json<{ sha: string }>(what, '/git/commits', { message, tree: next, parents: [tree.commit] })).sha;
   }
 
   /** 브랜치를 새 커밋으로 옮긴다. 다른 커밋이 먼저 올라왔으면 아무것도 바꾸지 않고 false를 돌려준다. */

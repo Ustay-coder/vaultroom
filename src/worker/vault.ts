@@ -7,7 +7,9 @@ import { GitHubRepo, type Tree } from './repo.ts';
 import type { AgentToken, DeletedDocs, Member } from '../shared/protocol.ts';
 import { admins, companyDomain, MemberStore } from './members.ts';
 import { TokenStore } from './tokens.ts';
+import { ImportStore, readManifest, stagingBranch, type Importer } from './import.ts';
 import { SearchIndex } from './search.ts';
+import { planImport, type ImportPlan, type Manifest, type Step } from '../shared/importing.ts';
 import type { SearchResult } from '../shared/search.ts';
 
 /** 폴더를 옮기기 전에 한꺼번에 저장할 문서 수. */
@@ -29,6 +31,7 @@ export class Vault extends DurableObject<Env> {
   #search: SearchIndex;
   #tokens: TokenStore;
   #members: MemberStore;
+  #imports: ImportStore;
   #running: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -37,6 +40,7 @@ export class Vault extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (path TEXT PRIMARY KEY, room TEXT NOT NULL, alias INTEGER NOT NULL)');
     this.#tokens = new TokenStore(ctx.storage.sql);
     this.#members = new MemberStore(ctx.storage.sql);
+    this.#imports = new ImportStore(ctx.storage.sql);
     this.#search = new SearchIndex(ctx.storage, env.VAULT_FOLDER, this.#repo, () => this.#repo.tree(), (path) => this.#isShown(path));
   }
 
@@ -229,6 +233,59 @@ export class Vault extends DurableObject<Env> {
     });
   }
 
+  addImportCode(by: Importer): Promise<string> {
+    return this.#imports.addCode(by);
+  }
+
+  exchangeImportCode(code: string): Promise<string | null> {
+    return this.#imports.exchange(code);
+  }
+
+  findImporter(token: string): Promise<Importer | null> {
+    return this.#imports.find(token);
+  }
+
+  /** 옵시디언의 파일 목록을 받아 무엇을 보내야 하는지 알려 준다. */
+  planImport(text: string): Promise<Result<ImportPlan>> {
+    return this.#enqueue(async () => {
+      const { vault, files } = asked(text);
+      const steps = this.#importSteps(await this.#tree(), files, this.#imports.before(vault));
+      const staged = await this.#repo.staged(stagingBranch(vault));
+      const upload = files.flatMap(([path], n) => (shaOf(steps[n]!) && !staged?.ids.has(shaOf(steps[n]!)!) ? [path] : []));
+      return { head: staged?.commit ?? null, staged: [...(staged?.ids ?? [])], upload, steps };
+    });
+  }
+
+  /** 맡긴 내용을 제자리에 커밋 하나로 넣는다. 응답을 잃어 다시 불러도 같은 결과가 된다. */
+  finishImport(text: string, editor: string): Promise<Result<{ steps: Step[] }>> {
+    return this.#enqueue(async () => {
+      const { vault, files } = asked(text);
+      const before = this.#imports.before(vault);
+      await this.#tree(); // 앞서 끝내지 못한 이동이 있으면 여기서 정리된다.
+      const staged = await this.#repo.staged(stagingBranch(vault));
+      let steps: Step[] = [];
+      await this.#repo.place(
+        (tree) => {
+          steps = this.#importSteps(tree, files, before);
+          const placed = steps.flatMap((step) => (shaOf(step) ? [{ path: step.path, sha: shaOf(step)! }] : []));
+          if (placed.some(({ sha }) => !staged?.ids.has(sha))) throw new Refused('아직 다 보내지 못한 파일이 있습니다. 다시 눌러 이어서 보내 주세요');
+          return placed;
+        },
+        (count) => `옵시디언에서 파일 ${count}개 옮김\n\n편집: ${editor}`,
+      );
+      this.ctx.storage.transactionSync(() => this.#imports.remember(vault, files));
+      await this.#tree(); // 옛 이름으로 들어온 문서에 새 편집 서버를 준다.
+      this.#search.refresh();
+      // 남아도 해가 없고 다음에 옮길 때 다시 쓴다.
+      if (staged) await this.#repo.dropStaged(stagingBranch(vault)).catch((error: unknown) => console.error('staging branch left', error));
+      return { steps };
+    });
+  }
+
+  #importSteps(tree: Tree, files: Manifest, before: Map<string, string>): Step[] {
+    return planImport(files, tree.entries.map(({ path, sha }) => [path, sha]), before, folderPrefix(this.env.VAULT_FOLDER));
+  }
+
   #isRestorable(path: string) {
     return isDocPath(path) && this.#isShown(path);
   }
@@ -339,6 +396,15 @@ export class Vault extends DurableObject<Env> {
     this.#running = run;
     return run;
   }
+}
+
+/** 새로 넣을 내용. 넣을 것이 없는 결과면 undefined. */
+const shaOf = (step: Step) => ('sha' in step ? step.sha : undefined);
+
+function asked(text: string) {
+  const manifest = readManifest(text);
+  if (!manifest) throw new Refused('파일 목록을 읽지 못했습니다. 플러그인을 새 버전으로 바꿔 주세요');
+  return manifest;
 }
 
 async function attempt<T extends object>(work: () => Promise<T>): Promise<Result<T>> {
