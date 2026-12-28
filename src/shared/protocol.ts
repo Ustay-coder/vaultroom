@@ -29,6 +29,18 @@ export interface Edit {
   at: number | null;
 }
 
+/** 지운 문서. 저장소 기록에서 찾는다. */
+export interface DeletedDoc extends Edit {
+  path: string;
+  at: number;
+}
+
+export interface DeletedDocs {
+  docs: DeletedDoc[];
+  /** 기록이 많아 다 살펴보지 못했다. */
+  more: boolean;
+}
+
 export interface RoomStatus {
   /** 편집 서버의 id와 문서의 지금 경로. 이름이 바뀌면 경로만 달라진다. */
   room: string;

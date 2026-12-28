@@ -41,6 +41,12 @@ test('이름을 바꾼 커밋과 따라온 링크 수정은 건너뛰고 옛 경
   expect(await historyOf('없는 글.md', {})).toBeNull();
 });
 
+test('되살린 문서는 지우기 전에 고친 사람을 보여 준다', async () => {
+  const by = (sha: string, what: string) => commit(sha, `글.md ${what}\n\n편집: 하늘`, '토큰 주인', '2026-12-25T01:00:00Z');
+  const edit = commit('c', '글.md 수정\n\n편집: 지안\n\nVaultroom-Save: 1', '토큰 주인', '2026-12-20T01:00:00Z');
+  expect(await historyOf('글.md', { 'main:글.md': [by('a', '되살림'), by('b', '삭제'), edit] })).toEqual({ names: ['지안'], at: Date.parse('2026-12-20T01:00:00Z') });
+});
+
 test('시각은 가까우면 지난 시간으로, 멀면 날짜로 적는다', () => {
   const now = new Date(2026, 11, 27, 15, 0).getTime();
   const text = (...date: [number, number, number, number, number]) => ago(new Date(...date).getTime(), now);

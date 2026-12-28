@@ -14,6 +14,7 @@ import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
 import { setupHeader, showPeople, showTitle } from './header.ts';
 import { setupAgents } from './agents.ts';
+import { setupDeleted } from './deleted.ts';
 import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
 import { belowToolbar, setupInsert, trackPlace } from './insert.ts';
@@ -39,6 +40,7 @@ async function start() {
     if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload();
   };
   setupSearch(folder);
+  setupDeleted(folder);
   setupAgents();
   if (admin) setupMembers();
   showOpening('문서를 불러오는 중입니다.');

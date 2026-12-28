@@ -56,8 +56,17 @@ export async function startFakeGitHub(files: Record<string, string>) {
     }
     const route = url.pathname.replace('/repos/o/r', '');
     if (route === '/branches/main') return send(200, {});
+    if (route.startsWith('/commits/')) {
+      const i = log.findIndex((c) => c.sha === route.slice(9));
+      const [before, after] = [history.get(log[i - 1]?.sha ?? 'c0')!, history.get(log[i]!.sha)!];
+      const added = new Set([...after].filter(([path]) => !before.has(path)).map(([, text]) => text));
+      const gone = [...before].filter(([path]) => !after.has(path));
+      return send(200, { files: gone.map(([filename, text]) => (added.has(text) ? { filename: '옮긴 곳', status: 'renamed' } : { filename, status: 'removed' })) });
+    }
     if (route === '/commits') {
-      const path = url.searchParams.get('path')!;
+      const path = url.searchParams.get('path');
+      const size = Number(url.searchParams.get('per_page'));
+      const start = (Number(url.searchParams.get('page') ?? 1) - 1) * size;
       const from = url.searchParams.get('sha')!;
       const end = from === 'main' ? log.length : log.findIndex((c) => c.sha === from) + 1;
       const found = log.map((c, i) => ({
@@ -65,7 +74,7 @@ export async function startFakeGitHub(files: Record<string, string>) {
         parents: [{ sha: log[i - 1]?.sha ?? 'c0' }],
         commit: { message: c.message, author: { name: c.author, date: c.date } },
       }));
-      return send(200, found.filter((_, i) => i < end && touched(i, path)).toReversed());
+      return send(200, found.filter((_, i) => i < end && (path === null || touched(i, path))).toReversed().slice(start, start + size));
     }
     if (route === '/git/ref/heads/main') {
       if (req.headers['if-none-match'] === `"${head}"`) return send(304);
@@ -106,7 +115,8 @@ export async function startFakeGitHub(files: Record<string, string>) {
     }
 
     const path = decodeURIComponent(route.replace('/contents/', ''));
-    const current = store.get(path);
+    const ref = url.searchParams.get('ref');
+    const current = (ref && ref !== 'main' ? history.get(ref)! : store).get(path);
     if (req.method === 'GET') {
       if (current === undefined) return send(404);
       const etag = `"${sha(current)}"`;

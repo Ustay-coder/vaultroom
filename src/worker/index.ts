@@ -71,6 +71,7 @@ export default {
     }
     if (url.pathname === '/api/members') return role === 'admin' ? members(request, env, name) : new Response('관리자만 볼 수 있습니다', { status: 403 });
     if (url.pathname === '/api/docs') return docs(request, env, name);
+    if (url.pathname === '/api/deleted') return deleted(request, env, name);
     if (url.pathname === '/api/folders' && request.method === 'PATCH') return renameFolder(request, env, name);
     if (url.pathname === '/api/search' && request.method === 'GET') {
       return Response.json(await env.VAULT.getByName(vaultName(env)).search(url.searchParams.get('q') ?? ''));
@@ -120,6 +121,17 @@ async function docs(request: Request, env: Env, name: string) {
   else if (request.method === 'POST' && typeof body?.path === 'string') result = await vault.create(body.path, name);
   else if (request.method === 'PATCH' && typeof body?.path === 'string' && typeof body.to === 'string') result = await vault.rename(body.path, body.to, name);
   else if (request.method === 'DELETE' && typeof body?.path === 'string') result = await vault.remove(body.path, name);
+  else return new Response('bad request', { status: 400 });
+  return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
+}
+
+/** 지운 문서 목록(GET), 되살리기(POST). */
+async function deleted(request: Request, env: Env, name: string) {
+  const vault = env.VAULT.getByName(vaultName(env));
+  const body = request.method === 'POST' ? await request.json<{ path?: unknown }>().catch(() => null) : null;
+  let result;
+  if (request.method === 'GET') result = await vault.deleted();
+  else if (typeof body?.path === 'string') result = await vault.restore(body.path, name);
   else return new Response('bad request', { status: 400 });
   return result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
 }

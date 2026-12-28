@@ -1,5 +1,7 @@
 import { FileIndex, movedPath, rewriteLinks, type Move } from '../shared/links.ts';
-import { blobSha, decodeBase64, githubRequest, RemoteError, UnsupportedError, type GitHubConfig } from './github.ts';
+import { pathKey } from '../shared/path.ts';
+import type { DeletedDoc } from '../shared/protocol.ts';
+import { blobSha, decodeBase64, editOf, githubRequest, isOurs, removedBy, type Commit, RemoteError, UnsupportedError, type GitHubConfig } from './github.ts';
 
 export interface Entry {
   path: string;
@@ -20,13 +22,28 @@ export interface Tree {
 export const READ_BATCH = 50;
 const MAX_ROUNDS = 3;
 
+/**
+ * 지운 문서를 찾으려고 거슬러 올라갈 커밋 묶음(100개씩)과, 무엇을 지웠는지 하나씩 물어볼 밖의 커밋 수.
+ * Worker가 요청 하나에 GitHub를 부를 수 있는 횟수(무료 요금제 50번)를 넘기지 않게 한다.
+ */
+const HISTORY_PAGES = 8;
+const MAX_OUTSIDE = 30;
+const OUTSIDE_BATCH = 10;
+/** GitHub가 커밋 하나에서 한 번에 알려 주는 파일 수. */
+const COMMIT_FILES = 300;
+
+/** parent는 지우기 바로 앞 커밋. 지운 내용이 거기 있다. */
+type Deletion = DeletedDoc & { parent: string };
+
 export const isReadableDoc = (entry: Entry) => entry.path.endsWith('.md') && entry.mode !== '120000';
 const isVisible = (path: string) => path.split('/').every((part) => !part.startsWith('.'));
 
-/** 저장소 전체를 다루는 작업. 파일 목록, 이름 바꾸기, 삭제. */
+/** 저장소 전체를 다루는 작업. 파일 목록, 이름 바꾸기, 삭제와 되살리기. */
 export class GitHubRepo {
   #head: { etag: string; commit: string } | null = null;
   #tree: Tree | null = null;
+  /** 밖에서 올린 커밋이 지운 문서. 커밋은 바뀌지 않으므로 한 번만 물어본다. */
+  #outside = new Map<string, { paths: string[]; more: boolean }>();
 
   constructor(private readonly config: GitHubConfig) {}
 
@@ -80,6 +97,61 @@ export class GitHubRepo {
       if (await this.#publish(await this.#commit('문서를 삭제하지', tree, [{ path, mode, type: 'blob', sha: null }], `${path} 삭제\n\n편집: ${editor}`))) return;
     }
     throw new RemoteError('저장소가 계속 바뀌어 삭제하지 못했습니다. 잠시 뒤 다시 해 주세요');
+  }
+
+  /** 지금 저장소에 없는 지운 문서를 최근에 지운 것부터 찾는다. 옵시디언이나 Git에서 지운 것도 찾는다. */
+  async deleted(tree: Tree): Promise<{ docs: Deletion[]; more: boolean }> {
+    const commits: Commit[] = [];
+    let more = true;
+    for (let page = 1; more && page <= HISTORY_PAGES; page++) {
+      const query = new URLSearchParams({ sha: tree.commit, per_page: '100', page: String(page) });
+      const found = await this.#json<Commit[]>('기록을 읽지', `/commits?${query}`);
+      commits.push(...found);
+      more = found.length === 100;
+    }
+
+    // 합치는 커밋은 다른 갈래에서 이미 지운 것을 다시 보여 줄 뿐이다.
+    const outside = commits.filter((c) => c.parents.length === 1 && !isOurs(c.commit.message) && !this.#outside.has(c.sha));
+    if (outside.length > MAX_OUTSIDE) more = true;
+    for (let i = 0; i < Math.min(outside.length, MAX_OUTSIDE); i += OUTSIDE_BATCH) {
+      await Promise.all(outside.slice(i, Math.min(i + OUTSIDE_BATCH, MAX_OUTSIDE)).map((c) => this.#readOutside(c.sha)));
+    }
+
+    const taken = new Set(tree.entries.map((e) => pathKey(e.path)));
+    const docs: Deletion[] = [];
+    for (const commit of commits) {
+      const parent = commit.parents[0]?.sha;
+      const edit = editOf(commit);
+      if (!parent || !edit) continue;
+      const removed = removedBy(commit.commit.message);
+      const known = removed === null ? this.#outside.get(commit.sha) : { paths: [removed], more: false };
+      if (known?.more) more = true;
+      for (const path of known?.paths ?? []) {
+        if (taken.has(pathKey(path))) continue;
+        taken.add(pathKey(path)); // 여러 번 지웠으면 마지막 것만 보여 준다.
+        docs.push({ path, parent, ...edit });
+      }
+    }
+    return { docs, more };
+  }
+
+  async #readOutside(commit: string) {
+    const { files = [] } = await this.#json<{ files?: { filename: string; status: string }[] }>('기록을 읽지', `/commits/${commit}`);
+    // 이름만 바꾼 파일은 removed가 아니라 renamed로 온다.
+    const paths = files.filter((f) => f.status === 'removed' && f.filename.endsWith('.md')).map((f) => f.filename);
+    this.#outside.set(commit, { paths, more: files.length >= COMMIT_FILES });
+  }
+
+  /** 지운 문서를 지우기 바로 전 내용 그대로 같은 자리에 되돌린다. check는 rename과 같다. */
+  async restore({ path, parent }: Deletion, editor: string, check: (tree: Tree) => void): Promise<void> {
+    const encoded = path.split('/').map(encodeURIComponent).join('/');
+    const { sha } = await this.#json<{ sha: string }>('지운 내용을 읽지', `/contents/${encoded}?ref=${parent}`);
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const tree = await this.tree();
+      check(tree);
+      if (await this.#publish(await this.#commit('문서를 되살리지', tree, [{ path, mode: '100644', type: 'blob', sha }], `${path} 되살림\n\n편집: ${editor}`))) return;
+    }
+    throw new RemoteError('저장소가 계속 바뀌어 되살리지 못했습니다. 잠시 뒤 다시 해 주세요');
   }
 
   /** 이름을 바꾸면 내용이 달라지는 문서와 그 새 내용. */
