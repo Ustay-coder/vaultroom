@@ -3,6 +3,7 @@ import { Decoration, EditorView } from '@codemirror/view';
 import type * as Y from 'yjs';
 import type { Command, Keep, Overlap, OverlapSide } from '../shared/protocol.ts';
 import { findRange } from '../shared/range.ts';
+import { smallButton } from './button.ts';
 
 /** 겹친 곳의 한쪽 글. 그 부분을 지운 쪽은 place가 null이다. */
 interface Side {
@@ -102,9 +103,7 @@ function renderList(view: EditorView, shown: Shown[], send: (command: Command) =
 function newItem(view: EditorView, id: string, send: (command: Command) => void) {
   const item = document.createElement('li');
   const button = (label: string, run: () => void) => {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.textContent = label;
+    const element = smallButton(label);
     element.onclick = run;
     return element;
   };

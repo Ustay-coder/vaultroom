@@ -13,25 +13,31 @@
     <form id="login" hidden>
       <h1>Vaultroom</h1>
       <div id="key-login" hidden>
-        <label>이름 <input name="name" autocomplete="name" maxlength="40" required /></label>
-        <label>접속 키 <input name="key" type="password" autocomplete="current-password" required /></label>
-        <button>들어가기</button>
+        <div class="field">
+          <label for="login-name">이름</label>
+          <input id="login-name" class="input" name="name" autocomplete="name" maxlength="40" required />
+        </div>
+        <div class="field">
+          <label for="login-key">접속 키</label>
+          <input id="login-key" class="input" name="key" type="password" autocomplete="current-password" required />
+        </div>
+        <button class="btn">들어가기</button>
       </div>
-      <a id="google-login" class="button" hidden>구글 계정으로 들어가기</a>
+      <a id="google-login" class="btn" hidden>구글 계정으로 들어가기</a>
       <p id="login-error" role="alert"></p>
     </form>
     <div id="app" hidden>
       <header>
-        <button id="menu" type="button" aria-label="문서 목록" aria-expanded="false" aria-controls="sidebar">목록</button>
+        <button id="menu" class="btn" data-variant="outline" data-size="lg" type="button" aria-label="문서 목록" aria-expanded="false" aria-controls="sidebar">목록</button>
         <div id="about">
           <strong id="title"></strong>
           <ul id="people" aria-label="접속 중인 사람"></ul>
           <span id="status" role="status"></span>
           <span id="count"></span>
         </div>
-        <button id="save" type="button">지금 저장</button>
+        <button id="save" class="btn" data-variant="outline" data-size="lg" type="button">지금 저장</button>
         <div id="more-menu" class="dropdown-menu">
-          <button id="more" class="btn" data-variant="outline" data-size="icon" type="button" aria-label="더보기" title="더보기" aria-haspopup="menu" aria-controls="more-items" aria-expanded="false">
+          <button id="more" class="btn" data-variant="outline" data-size="icon-lg" type="button" aria-label="더보기" title="더보기" aria-haspopup="menu" aria-controls="more-items" aria-expanded="false">
             <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" /></svg>
           </button>
           <div data-popover data-align="end" aria-hidden="true">
@@ -45,19 +51,19 @@
         </div>
       </header>
       <nav id="sidebar" aria-label="문서 목록">
-        <button id="search" type="button">검색 <kbd aria-hidden="true"></kbd></button>
-        <button id="create" type="button">새 문서</button>
+        <button id="search" class="btn" data-variant="outline" type="button">검색 <kbd aria-hidden="true"></kbd></button>
+        <button id="create" class="btn" data-variant="outline" type="button">새 문서</button>
         <p id="list-note" role="status"></p>
         <div id="tree"></div>
-        <button id="deleted" type="button">지운 문서</button>
-        <button id="agents" type="button">에이전트 연결</button>
-        <button id="members" type="button" hidden>구성원 관리</button>
-        <button id="logout" type="button">로그아웃</button>
+        <button id="deleted" class="btn" data-variant="ghost" data-size="sm" type="button">지운 문서</button>
+        <button id="agents" class="btn" data-variant="ghost" data-size="sm" type="button">에이전트 연결</button>
+        <button id="members" class="btn" data-variant="ghost" data-size="sm" type="button" hidden>구성원 관리</button>
+        <button id="logout" class="btn" data-variant="ghost" data-size="sm" type="button">로그아웃</button>
       </nav>
       <div id="content">
         <section id="removed" class="notice" role="alert" hidden>
           <p>이 문서가 삭제됐습니다. 지금 보이는 내용은 저장되지 않습니다.</p>
-          <button type="button">이 내용으로 다시 만들기</button>
+          <button class="btn" data-variant="outline" type="button">이 내용으로 다시 만들기</button>
         </section>
         <section id="unsent" class="notice" aria-label="보내지 못한 글" hidden>
           <p role="alert"></p>
@@ -80,9 +86,9 @@
         </section>
         <p id="edited"></p>
         <div id="insert" role="group" aria-label="본문에 넣기" hidden>
-          <button id="add-task" type="button">할 일 넣기</button>
-          <button id="add-link" type="button" title="본문에 [[를 쳐도 됩니다">링크 넣기</button>
-          <button id="image" type="button">그림 넣기</button>
+          <button id="add-task" class="btn" data-variant="outline" data-size="sm" type="button">할 일 넣기</button>
+          <button id="add-link" class="btn" data-variant="outline" data-size="sm" type="button" title="본문에 [[를 쳐도 됩니다">링크 넣기</button>
+          <button id="image" class="btn" data-variant="outline" data-size="sm" type="button">그림 넣기</button>
           <input id="image-file" type="file" accept="image/*" multiple hidden />
         </div>
         <main id="editor"></main>
@@ -113,59 +119,90 @@
         </footer>
       </form>
     </dialog>
-    <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-help">
+    <dialog id="delete-dialog" class="dialog" aria-labelledby="delete-title" aria-describedby="delete-help">
       <form method="dialog">
-        <h2 id="delete-title"></h2>
-        <p id="delete-help">모든 사람의 목록에서 사라지고, 다른 문서에 있는 이 문서의 링크는 끊어집니다. 잘못 지웠으면 목록 아래의 '지운 문서'에서 되살릴 수 있습니다.</p>
-        <p id="delete-error" role="alert"></p>
-        <div class="actions">
-          <button autofocus>취소</button>
-          <button id="delete-submit" type="button">삭제하기</button>
-        </div>
+        <header>
+          <h2 id="delete-title"></h2>
+          <p id="delete-help">모든 사람의 목록에서 사라지고, 다른 문서에 있는 이 문서의 링크는 끊어집니다. 잘못 지웠으면 목록 아래의 '지운 문서'에서 되살릴 수 있습니다.</p>
+          <p id="delete-error" role="alert"></p>
+        </header>
+        <footer>
+          <button class="btn" data-variant="outline" autofocus>취소</button>
+          <button id="delete-submit" class="btn" data-variant="destructive" type="button">삭제하기</button>
+        </footer>
       </form>
     </dialog>
-    <dialog id="deleted-dialog" aria-labelledby="deleted-title">
-      <h2 id="deleted-title">지운 문서</h2>
-      <p>되살리면 지우기 바로 전 내용으로 원래 폴더에 돌아오고, 모든 사람의 목록에 다시 나타납니다.</p>
-      <p id="deleted-error" role="alert"></p>
-      <p id="deleted-note" role="status"></p>
-      <ul id="deleted-list" aria-label="되살릴 수 있는 문서"></ul>
-      <p id="deleted-more" hidden>오래된 기록은 다 살펴보지 못했습니다. 여기에 없는 문서는 GitHub 저장소 기록에서 찾을 수 있습니다.</p>
-      <div class="actions"><button id="deleted-close" type="button">닫기</button></div>
+    <dialog id="deleted-dialog" class="dialog wide" aria-labelledby="deleted-title">
+      <div>
+        <header>
+          <h2 id="deleted-title">지운 문서</h2>
+          <p>되살리면 지우기 바로 전 내용으로 원래 폴더에 돌아오고, 모든 사람의 목록에 다시 나타납니다.</p>
+        </header>
+        <section>
+          <p id="deleted-error" role="alert"></p>
+          <p id="deleted-note" role="status"></p>
+          <ul id="deleted-list" aria-label="되살릴 수 있는 문서"></ul>
+          <p id="deleted-more" hidden>오래된 기록은 다 살펴보지 못했습니다. 여기에 없는 문서는 GitHub 저장소 기록에서 찾을 수 있습니다.</p>
+        </section>
+        <footer><button id="deleted-close" class="btn" data-variant="outline" type="button">닫기</button></footer>
+      </div>
     </dialog>
-    <dialog id="agents-dialog" aria-labelledby="agents-title">
-      <h2 id="agents-title">에이전트 연결</h2>
-      <p>Claude Code나 Codex가 이 문서들을 찾고, 읽고, 고칠 수 있게 합니다. 에이전트마다 토큰을 따로 만드세요.</p>
-      <ul id="agents-list" aria-label="연결된 에이전트"></ul>
-      <form id="agents-form">
-        <label>에이전트 이름 <input id="agent-name" name="name" autocomplete="off" maxlength="40" placeholder="예: 회의록 정리" required /></label>
-        <button>토큰 만들기</button>
-      </form>
-      <p id="agents-error" role="alert"></p>
-      <section id="agent-token" tabindex="-1" aria-label="연결 방법" aria-describedby="agent-warning" hidden>
-        <p id="agent-warning">토큰은 지금만 볼 수 있습니다. 가진 사람은 모든 문서를 고칠 수 있으니 채팅이나 문서에 올리지 마세요.</p>
-        <div id="agent-setup"></div>
-      </section>
-      <div class="actions"><button id="agents-close" type="button">닫기</button></div>
+    <dialog id="agents-dialog" class="dialog wide" aria-labelledby="agents-title">
+      <div>
+        <header>
+          <h2 id="agents-title">에이전트 연결</h2>
+          <p>Claude Code나 Codex가 이 문서들을 찾고, 읽고, 고칠 수 있게 합니다. 에이전트마다 토큰을 따로 만드세요.</p>
+        </header>
+        <section>
+          <ul id="agents-list" aria-label="연결된 에이전트"></ul>
+          <form id="agents-form">
+            <div class="field">
+              <label for="agent-name">에이전트 이름</label>
+              <input id="agent-name" class="input" name="name" autocomplete="off" maxlength="40" placeholder="예: 회의록 정리" required />
+            </div>
+            <button class="btn">토큰 만들기</button>
+          </form>
+          <p id="agents-error" role="alert"></p>
+          <section id="agent-token" tabindex="-1" aria-label="연결 방법" aria-describedby="agent-warning" hidden>
+            <p id="agent-warning">토큰은 지금만 볼 수 있습니다. 가진 사람은 모든 문서를 고칠 수 있으니 채팅이나 문서에 올리지 마세요.</p>
+            <div id="agent-setup"></div>
+          </section>
+        </section>
+        <footer><button id="agents-close" class="btn" data-variant="outline" type="button">닫기</button></footer>
+      </div>
     </dialog>
-    <dialog id="members-dialog" aria-labelledby="members-title">
-      <h2 id="members-title">구성원 관리</h2>
-      <p>여기 있는 사람은 구글 계정으로 들어와 모든 문서를 보고, 고치고, 지울 수 있습니다. 빼면 바로 들어올 수 없습니다.</p>
-      <p id="members-domain"></p>
-      <ul id="members-list" aria-label="들어올 수 있는 사람"></ul>
-      <form id="members-form">
-        <label>구글 계정 이메일 <input id="member-email" name="email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="예: 이름@gmail.com" aria-describedby="members-help" required /></label>
-        <button>추가</button>
-      </form>
-      <p id="members-help">Gmail이나, 회사와 학교에서 받은 구글 계정(Google Workspace)만 들어올 수 있습니다.</p>
-      <p id="members-error" role="alert"></p>
-      <p id="members-note" role="status"></p>
-      <div class="actions"><button id="members-close" type="button">닫기</button></div>
+    <dialog id="members-dialog" class="dialog wide" aria-labelledby="members-title">
+      <div>
+        <header>
+          <h2 id="members-title">구성원 관리</h2>
+          <p>여기 있는 사람은 구글 계정으로 들어와 모든 문서를 보고, 고치고, 지울 수 있습니다. 빼면 바로 들어올 수 없습니다.</p>
+        </header>
+        <section>
+          <p id="members-domain"></p>
+          <ul id="members-list" aria-label="들어올 수 있는 사람"></ul>
+          <form id="members-form">
+            <div class="field">
+              <label for="member-email">구글 계정 이메일</label>
+              <input id="member-email" class="input" name="email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="예: 이름@gmail.com" aria-describedby="members-help" required />
+            </div>
+            <button class="btn">추가</button>
+          </form>
+          <p id="members-help">Gmail이나, 회사와 학교에서 받은 구글 계정(Google Workspace)만 들어올 수 있습니다.</p>
+          <p id="members-error" role="alert"></p>
+          <p id="members-note" role="status"></p>
+        </section>
+        <footer><button id="members-close" class="btn" data-variant="outline" type="button">닫기</button></footer>
+      </div>
     </dialog>
-    <dialog id="search-dialog" aria-label="문서 검색">
-      <input id="search-input" type="search" aria-label="검색어" placeholder="문서 이름이나 내용" autocomplete="off" maxlength="200" />
-      <p id="search-note" role="status"></p>
-      <ul id="search-results" aria-label="검색 결과"></ul>
+    <dialog id="search-dialog" class="command-dialog" aria-label="문서 검색">
+      <div class="command">
+        <header>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+          <input id="search-input" type="search" aria-label="검색어" placeholder="문서 이름이나 내용" autocomplete="off" maxlength="200" />
+        </header>
+        <p id="search-note" role="status"></p>
+        <ul id="search-results" aria-label="검색 결과"></ul>
+      </div>
     </dialog>
     <script type="module" src="./main.ts"></script>
   </body>

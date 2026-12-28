@@ -130,7 +130,7 @@ test('좁은 화면에서도 명령이 잘리지 않고, 복사가 막히면 글
   await phone.getByLabel('에이전트 이름').fill('휴대폰봇');
   await phone.getByRole('button', { name: '토큰 만들기' }).click();
   await phone.getByRole('button', { name: '명령 복사' }).waitFor();
-  expect(await phone.locator('#agents-dialog, #agents-dialog pre').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
+  expect(await phone.locator('#agents-dialog > div, #agents-dialog section, #agents-dialog pre').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
   await phone.getByRole('button', { name: '명령 복사' }).click();
   await phone.getByText('복사하지 못했습니다').waitFor();
   expect(await phone.evaluate<string>('getSelection().toString()')).toMatch(/^claude mcp add .* --header "Authorization: Bearer vr_\S+"$/);
