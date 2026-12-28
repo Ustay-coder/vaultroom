@@ -334,7 +334,7 @@ test('문서를 삭제하면 쓰던 글까지 기록에 남기고, 함께 보던
   await choose(page, '삭제');
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.delete.png` });
   await page.keyboard.press('Enter');
-  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
   expect(github.read(path)).toBeDefined();
 
   await choose(page, '삭제');
@@ -351,7 +351,7 @@ test('문서를 삭제하면 쓰던 글까지 기록에 남기고, 함께 보던
     github.push('끼어든 글.md', () => '글');
   });
   await dialog.getByRole('button', { name: '삭제하기' }).click();
-  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
   expect(last).toBe('처음 글 덧붙인 글\n');
   expect(github.read(path)).toBeUndefined();
   expect(github.read('끼어든 글.md')).toBe('글');

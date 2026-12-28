@@ -2,6 +2,7 @@ import { EditorSelection } from '@codemirror/state';
 import { runScopeHandlers, WidgetType, type EditorView } from '@codemirror/view';
 import { addColumn, addRow, cellText, parseTable, removeColumn, removeRow, setCell, type Change, type Table } from '../shared/table.ts';
 import { renderInline, setFocused, type LinkActions } from './inline.ts';
+import { smallButton } from './button.ts';
 
 /** 화면의 표가 지금 어떤 원문을 그린 것인지 기억한다. */
 const shown = new WeakMap<HTMLElement, TableWidget>();
@@ -302,9 +303,7 @@ function renderTools(root: HTMLElement, view: EditorView) {
   if ((tools as HTMLElement).dataset['state'] === state) return;
   (tools as HTMLElement).dataset['state'] = state;
   const button = (label: string, run: () => void, enabled = true) => {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.textContent = label;
+    const element = smallButton(label);
     element.disabled = !enabled;
     element.onclick = run;
     return element;

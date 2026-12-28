@@ -1,6 +1,7 @@
 import type { DeletedDoc, DeletedDocs } from '../shared/protocol.ts';
 import { folderOf, titleOf } from '../shared/path.ts';
 import { ago } from '../shared/time.ts';
+import { smallButton } from './button.ts';
 import { docUrl } from './docs.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -31,7 +32,7 @@ export function setupDeleted(top: string) {
     const folder = folderOf(path).slice(top.length, -1);
     const about = [folder && `${folder} 폴더`, `${names.length ? `${names.join(', ')}, ` : ''}${ago(at, Date.now())} 삭제`].filter(Boolean).join(' · ');
     label.append(titleOf(path), Object.assign(document.createElement('small'), { textContent: about }));
-    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: '되살리기' });
+    const button = smallButton('되살리기');
     button.setAttribute('aria-label', `${path.slice(top.length).replace(/\.md$/, '')} 되살리기`);
     button.onclick = () => restore(path);
     item.append(label, button);

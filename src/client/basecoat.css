@@ -3,6 +3,7 @@
 @import 'tailwindcss/theme' layer(theme);
 @import 'basecoat-css/base/base.css';
 @import 'basecoat-css/components/button.css';
+@import 'basecoat-css/components/command.css';
 @import 'basecoat-css/components/dialog.css';
 @import 'basecoat-css/components/dropdown-menu.css';
 @import 'basecoat-css/components/field.css';
@@ -36,11 +37,21 @@ html { scroll-behavior: auto; }
 body { overscroll-behavior: auto; }
 
 @layer base {
-  .dialog { border: 0; }
-  .dialog :is(h2, p) { margin: 0; word-break: keep-all; }
+  :is(.dialog, .command-dialog) { border: 0; }
+  :is(.dialog, .command-dialog) :is(h2, p) { margin: 0; word-break: keep-all; }
+  .command input { padding: 0; border: 0; }
+  .btn { text-decoration: none; }
 }
+
+/* 창 너비가 바뀔 때 단추의 크기까지 서서히 변하지 않게 색만 움직인다. */
+.btn { transition-property: color, background-color, border-color, box-shadow; }
+
+/* 창이 화면보다 길면 제목과 아래 단추는 두고 가운데만 민다. 칸의 초점 테두리가 잘리지 않게 여백을 둔다. */
+.dialog > * > section { display: grid; align-content: start; gap: 14px; min-height: 0; margin: -4px; padding: 4px; overflow-y: auto; }
+.dialog section p { color: var(--quiet); }
+.dialog.wide > * { max-width: min(640px, calc(100% - 2rem)); }
 
 /* 손가락으로 누르는 화면에서는 단추와 칸을 키운다. */
 @media (pointer: coarse) {
-  .dialog :is(.btn, .input), .dropdown-menu [role='menuitem'] { min-height: 40px; }
+  .btn, .input, .command > header, .dropdown-menu [role='menuitem'] { min-height: 40px; }
 }

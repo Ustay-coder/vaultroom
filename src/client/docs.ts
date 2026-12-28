@@ -1,6 +1,7 @@
 import { findFolder } from '../shared/folders.ts';
 import { FileIndex } from '../shared/links.ts';
 import { folderOf, isDocPath, newDocPath, titleOf } from '../shared/path.ts';
+import { smallButton } from './button.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const REFRESH_MS = 15_000;
@@ -295,9 +296,7 @@ function ask(
     choices.append(
       '혹시 이 폴더인가요?',
       ...found.similar.map((folder) => {
-        const choice = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: folder });
-        choice.dataset['variant'] = 'outline';
-        choice.dataset['size'] = 'sm';
+        const choice = smallButton(folder);
         choice.onclick = () => {
           input('folder').value = folder;
           reset();

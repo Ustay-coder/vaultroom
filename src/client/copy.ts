@@ -1,9 +1,11 @@
+import { smallButton } from './button.ts';
+
 /** 제목, 설명, 복사할 글과 복사 버튼을 한 묶음으로 만든다. */
 export function copyBlock(title: string, help: string, action: string, text: string): HTMLElement {
   const block = Object.assign(document.createElement('div'), { className: 'copy' });
   const heading = Object.assign(document.createElement('h3'), { textContent: title });
   const note = Object.assign(document.createElement('span'), { role: 'status' });
-  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: action });
+  const button = smallButton(action);
   const code = Object.assign(document.createElement('pre'), { textContent: text });
   let timer: ReturnType<typeof setTimeout> | undefined;
   button.onclick = async () => {
