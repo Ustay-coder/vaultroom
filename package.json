@@ -5,14 +5,14 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "build": "vite build",
-    "build:plugin": "vite build -c vite.plugin.config.ts",
+    "build": "vite build -c vite.plugin.config.ts",
+    "build:site": "vite build",
     "dev": "vite build && wrangler dev",
     "deploy": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/deploy.ts",
     "check-vault": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/check-vault.ts",
     "typecheck": "tsc -p . && tsc -p src/client && tsc -p src/plugin",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run build && npm run build:plugin && npm test"
+    "check": "npm run typecheck && npm run build && npm run build:site && npm test"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
