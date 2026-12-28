@@ -1,5 +1,6 @@
 import type { AgentToken } from '../shared/protocol.ts';
 import { confirmButton } from './confirm.ts';
+import { copyBlock } from './copy.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -41,7 +42,7 @@ export function setupAgents() {
   };
   $('#agents-close').onclick = () => dialog.close();
   // 토큰은 다시 볼 수 없으므로 창을 닫으면 화면에서도 지운다.
-  dialog.addEventListener('close', () => ($('#agent-setup').textContent = ''));
+  dialog.addEventListener('close', () => $('#agent-setup').replaceChildren());
   form.onsubmit = async (event) => {
     event.preventDefault();
     error.textContent = '';
@@ -49,20 +50,18 @@ export function setupAgents() {
     if (!res?.ok) return void (await fail(res));
     const { token } = (await res.json()) as { token: string };
     const url = `${location.origin}/mcp`;
-    $('#agent-setup').textContent = [
-      '# Claude Code: 터미널에서 실행',
-      `claude mcp add --transport http vaultroom ${url} --header "Authorization: Bearer ${token}"`,
-      '',
-      '# Codex: ~/.codex/config.toml에 추가하고, 환경 변수 VAULTROOM_TOKEN에 토큰을 넣기',
-      '[mcp_servers.vaultroom]',
-      `url = "${url}"`,
-      'bearer_token_env_var = "VAULTROOM_TOKEN"',
-      '',
-      '# 토큰',
-      token,
-    ].join('\n');
-    $('#agent-token').hidden = false;
+    const codex = ['[mcp_servers.vaultroom]', `url = "${url}"`, 'bearer_token_env_var = "VAULTROOM_TOKEN"'].join('\n');
+    $('#agent-setup').replaceChildren(
+      copyBlock('Claude Code', '터미널에서 실행합니다.', '명령 복사', `claude mcp add --transport http vaultroom ${url} --header "Authorization: Bearer ${token}"`),
+      copyBlock('Codex', '~/.codex/config.toml에 추가하고, 환경 변수 VAULTROOM_TOKEN에 아래 토큰을 넣습니다.', '설정 복사', codex),
+      copyBlock('토큰', '', '토큰 복사', token),
+    );
+    const made = $('#agent-token');
+    made.hidden = false;
     form.reset();
     await refresh();
+    // 목록이 늘어난 뒤에 옮겨야 만든 토큰이 화면 밖으로 밀리지 않는다.
+    made.focus({ preventScroll: true });
+    made.scrollIntoView({ block: 'nearest' });
   };
 }

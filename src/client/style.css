@@ -120,14 +120,22 @@ dialog p { margin: 0; font-size: 14px; color: var(--quiet); }
 #deleted-list:empty, #agents-list:empty, #members-list:empty { display: none; }
 #deleted-list { max-height: 50dvh; padding: 4px; margin: 0 -4px; overflow-y: auto; }
 @media (pointer: coarse) { #deleted-list button { min-height: 40px; } }
-#agents-form, #members-form { grid-template-columns: 1fr auto; align-items: end; }
+#agents-form, #members-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+#agents-form input, #members-form input { width: 100%; }
 #deleted-error, #agents-error, #members-error { color: var(--error); }
 #deleted-error:empty, #deleted-note:empty, #agents-error:empty, #members-error:empty { display: none; }
 #members-note:empty, #members-domain:empty { display: none; }
 #deleted-list span, #members-list span { min-width: 0; overflow-wrap: anywhere; }
 #deleted-list small, #members-list small { display: block; color: var(--quiet); }
 #agent-token { display: grid; gap: 8px; min-width: 0; }
-#agent-setup { margin: 0; padding: 12px; overflow-x: auto; border-radius: 6px; background: var(--hover); font-size: 13px; line-height: 1.6; }
+#agent-setup { display: grid; gap: 16px; min-width: 0; }
+.copy { display: grid; gap: 6px; min-width: 0; }
+.copy > div { display: flex; align-items: center; gap: 12px; }
+.copy h3 { flex: none; margin: 0; font-size: 15px; }
+.copy [role='status'] { flex: 1; min-width: 0; text-align: right; font-size: 13px; color: var(--quiet); }
+.copy button { flex: none; font-size: 14px; padding: 4px 10px; }
+/* 긴 명령은 옆으로 밀지 않고 줄을 바꿔 끝까지 보여 준다. 직접 골라 복사해도 줄바꿈은 들어가지 않는다. */
+.copy pre { margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 6px; background: var(--hover); font-size: 13px; line-height: 1.6; }
 #search-dialog { width: min(640px, calc(100vw - 32px)); margin-top: 10vh; padding: 16px; }
 #search-dialog[open] { display: grid; gap: 12px; }
 #search-input { width: 100%; padding: 10px 12px; }

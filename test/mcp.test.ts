@@ -24,7 +24,7 @@ beforeAll(async () => {
   });
   app = await startApp({ GITHUB_API_URL: github.url, GITHUB_REPO: 'o/r', GITHUB_TOKEN: 'test-token', VAULT_FOLDER: '회사', DEFAULT_DOC: DOC, SAVE_IDLE_MS: '60000', SAVE_MAX_WAIT_MS: '60000' });
   browser = await chromium.launch(existsSync(system) ? { executablePath: system } : {});
-  page = await (await browser.newContext()).newPage();
+  page = await (await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })).newPage();
   await page.goto(app.url);
   await page.getByLabel('이름', { exact: true }).fill('지안');
   await page.getByLabel('접속 키').fill(ACCESS_KEY);
@@ -35,9 +35,10 @@ beforeAll(async () => {
   await page.getByLabel('에이전트 이름').fill('정리봇');
   await page.getByRole('button', { name: '토큰 만들기' }).click();
   await page.getByText('정리봇 (지안').waitFor();
-  const setup = await page.getByLabel('연결 방법').innerText();
-  expect(setup).toContain(`claude mcp add --transport http vaultroom ${app.url}/mcp --header "Authorization: Bearer vr_`);
-  token = setup.trim().split('\n').at(-1)!;
+  token = await copied('토큰 복사');
+  expect(token).toMatch(/^vr_\S+$/);
+  expect(await copied('명령 복사')).toBe(`claude mcp add --transport http vaultroom ${app.url}/mcp --header "Authorization: Bearer ${token}"`);
+  expect(await copied('설정 복사')).toBe(`[mcp_servers.vaultroom]\nurl = "${app.url}/mcp"\nbearer_token_env_var = "VAULTROOM_TOKEN"`);
   if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'] });
   await page.getByRole('button', { name: '닫기' }).click();
   client = await connect(token);
@@ -49,6 +50,13 @@ afterAll(async () => {
   github?.close();
 });
 
+/** 복사 버튼을 누르고, 안내가 뜬 뒤 클립보드에 든 글을 돌려준다. */
+async function copied(name: string) {
+  const button = page.getByRole('button', { name });
+  await button.click();
+  await button.locator('..').getByText('복사했습니다').waitFor();
+  return page.evaluate<string>('navigator.clipboard.readText()');
+}
 async function connect(key: string) {
   const next = new Client({ name: 'test', version: '1' });
   await next.connect(new StreamableHTTPClientTransport(new URL(`${app.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${key}` } } }));
@@ -108,6 +116,27 @@ test('새 문서를 만들고, 끝에 붙이고, 이름을 바꾸면 링크도 �
   expect(github.read('회사/빈 문서.md')).toBe('채움');
   expect((await call('rename_doc', { path: DOC, new_path: '회사/주간 회의.md' })).text).toContain('링크를 고친 문서: 1개');
   expect(github.read('회사/목차.md')).toBe('[[주간 회의]]\n');
+});
+
+test('좁은 화면에서도 명령이 잘리지 않고, 복사가 막히면 글을 선택해 둔다', async () => {
+  const phone = await (await browser.newContext({ viewport: { width: 390, height: 664 } })).newPage();
+  await phone.addInitScript("Object.defineProperty(navigator, 'clipboard', { value: undefined })");
+  await phone.goto(app.url);
+  await phone.getByLabel('이름', { exact: true }).fill('하늘');
+  await phone.getByLabel('접속 키').fill(ACCESS_KEY);
+  await phone.getByRole('button', { name: '들어가기' }).click();
+  await phone.getByRole('button', { name: '문서 목록' }).click();
+  await phone.getByRole('button', { name: '에이전트 연결' }).click();
+  await phone.getByLabel('에이전트 이름').fill('휴대폰봇');
+  await phone.getByRole('button', { name: '토큰 만들기' }).click();
+  await phone.getByRole('button', { name: '명령 복사' }).waitFor();
+  expect(await phone.locator('#agents-dialog, #agents-dialog pre').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
+  await phone.getByRole('button', { name: '명령 복사' }).click();
+  await phone.getByText('복사하지 못했습니다').waitFor();
+  expect(await phone.evaluate<string>('getSelection().toString()')).toMatch(/^claude mcp add .* --header "Authorization: Bearer vr_\S+"$/);
+  await phone.getByRole('button', { name: '닫기' }).click();
+  await phone.locator('#agent-setup pre').first().waitFor({ state: 'detached' });
+  await phone.context().close();
 });
 
 test('토큰이 없거나 끊은 토큰으로는 접속할 수 없다', async () => {
