@@ -15,6 +15,8 @@ export const docUrl = (path: string) => `/?doc=${encodeURIComponent(path)}`;
 export interface Docs {
   /** 목록을 아직 못 읽었으면 null. */
   has(path: string): boolean | null;
+  /** 목록을 읽었고 문서가 하나도 없는지. */
+  isEmpty(): boolean;
   /** 링크와 이미지를 찾을 파일 목록. */
   files(): FileIndex;
   onChange(run: () => void): void;
@@ -192,6 +194,7 @@ export async function showDocs(top: string): Promise<Docs> {
 
   return {
     has: (path) => docs && docs.includes(path),
+    isEmpty: () => docs?.length === 0,
     files: () => index,
     onChange: (run) => (changed = run),
     setCurrent(path) {

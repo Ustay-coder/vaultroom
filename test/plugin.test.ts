@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { choose, connect, githubRepo, migrate, readLink, Stopped, type Progress, type Send, type VaultFile } from '../src/plugin/migrate.ts';
 import { ACCESS_KEY, startApp } from './app.ts';
@@ -27,6 +29,41 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.stop();
   github?.close();
+});
+
+test('문서가 없는 첫 화면에서 옵시디언을 열고, 그 링크로 연결한다', async () => {
+  const system = '/usr/bin/google-chrome';
+  const browser = await chromium.launch(existsSync(system) ? { executablePath: system } : {});
+  try {
+    const page = await browser.newPage();
+    const opened = new Promise<string>((resolve) => {
+      void page.context().newCDPSession(page).then(async (cdp) => {
+        cdp.on('Page.frameRequestedNavigation', ({ url }) => url.startsWith('obsidian:') && resolve(url));
+        await cdp.send('Page.enable');
+      });
+    });
+    await page.goto(app.url);
+    await page.getByLabel('이름', { exact: true }).fill('지안');
+    await page.getByLabel('접속 키').fill(ACCESS_KEY);
+    await page.getByRole('button', { name: '들어가기' }).click();
+    await page.getByRole('region', { name: '아직 문서가 없습니다' }).getByRole('button', { name: '옵시디언에서 가져오기' }).click();
+    if (process.env.SCREENSHOT) {
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: process.env.SCREENSHOT });
+    }
+    await page.getByRole('button', { name: '옵시디언 열기' }).click();
+
+    const link = readLink(Object.fromEntries(new URL(await opened).searchParams))!;
+    expect(link).toMatchObject({ origin: app.url, repo: 'o/r' });
+    expect(await connect(send, link.code)).toBeTruthy();
+    await expect(connect(send, link.code)).rejects.toThrow(Stopped);
+
+    await page.goto(`${app.url}/?import`);
+    await page.getByRole('heading', { name: '옵시디언에서 가져오기' }).waitFor();
+    expect(page.url()).toBe(`${app.url}/`);
+  } finally {
+    await browser.close();
+  }
 });
 
 test('빈 저장소로 볼트를 옮기다 끊기면, 다시 옮길 때 남은 묶음만 보낸다', async () => {

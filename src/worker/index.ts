@@ -69,14 +69,15 @@ export default {
     const role = setup.login === 'google' && session?.email ? await roleOf(env, { ...session, email: session.email }) : null;
     if (!session || (setup.login === 'google' && !role)) return Response.json({ login: setup.login }, { status: 401 });
     const { name } = session;
+    const canImport = setup.login === 'key' || role === 'admin';
     if (url.pathname === '/api/session') {
       // 기본 문서를 옮겼어도 첫 화면에서 열리게 지금 경로로 알려 준다.
       const defaultDoc = await env.VAULT.getByName(vaultName(env)).currentPath(env.DEFAULT_DOC);
-      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER) });
+      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? env.GITHUB_REPO : null });
     }
     if (url.pathname === '/api/members') return role === 'admin' ? members(request, env, name) : new Response('관리자만 볼 수 있습니다', { status: 403 });
     if (url.pathname === '/api/import-code' && request.method === 'POST') {
-      if (setup.login === 'google' && role !== 'admin') return new Response('관리자만 볼트를 옮길 수 있습니다', { status: 403 });
+      if (!canImport) return new Response('관리자만 볼트를 옮길 수 있습니다', { status: 403 });
       return Response.json({ code: await env.VAULT.getByName(vaultName(env)).addImportCode({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (url.pathname === '/api/docs') return docs(request, env, name);
