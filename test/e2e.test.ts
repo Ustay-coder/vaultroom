@@ -152,18 +152,40 @@ test('마지막으로 고친 사람과 시각을 문서 위에 보여 준다', a
   await shows(await join('하늘', '수정/목차.md'), '외부 사람, 방금');
 });
 
-test('같은 자리를 고치면 두 내용을 모두 남기고 화면에 알린다', async () => {
+test('같은 자리를 고치면 두 줄로 남기고, 어디가 겹쳤는지 보여 주고, 고른 글만 남긴다', async () => {
   const page = await join('지안', '충돌.md');
   await editor(page).getByText('외부 공유 금지').dblclick({ position: { x: 40, y: 12 } });
   await page.keyboard.type('내부');
   github.push('충돌.md', (t) => t.replace('외부 공유 금지', '팀외 공유 금지'));
-  await page.getByText('두 내용을 모두 남겼습니다').waitFor();
-  await eventually(() => {
-    expect(github.read('충돌.md')).toContain('내부');
-    expect(github.read('충돌.md')).toContain('팀외');
-  });
-  await page.getByRole('button', { name: '확인했습니다' }).click();
-  await page.getByText('두 내용을 모두 남겼습니다').waitFor({ state: 'hidden' });
+  const mate = await join('민수', '충돌.md');
+  for (const each of [page, mate]) {
+    await each.getByText('두 글을 모두 남겼습니다').waitFor();
+    expect(await each.locator('#overlaps .side').allTextContents()).toEqual([
+      expect.stringMatching(/^지안 \(웹에서 고침\).*내부/),
+      expect.stringMatching(/^외부 사람 \(밖에서 고침\).*팀외/),
+    ]);
+    expect(await each.locator('.vr-overlap').allTextContents()).toEqual([expect.stringContaining('내부'), expect.stringContaining('팀외')]);
+  }
+  const line = ORIGINAL.split('\n').find((each) => each.includes('외부 공유 금지'))!;
+  const [ours, theirs] = [line.replace('외부', '내부'), line.replace('외부', '팀외')];
+  await eventually(() => expect(github.read('충돌.md')).toBe(ORIGINAL.replace(line, `${ours}\n${theirs}`)));
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.overlap.png` });
+
+  // 둘이 함께 서로 다른 글을 골라도 한쪽은 남는다.
+  const buttons = await Promise.all([page, mate].map((each, i) => each.locator('#overlaps .side button').nth(i).elementHandle()));
+  await Promise.all(buttons.map((button) => button!.evaluate((element) => (element as unknown as { click(): void }).click())));
+  for (const each of [page, mate]) await each.locator('#overlaps').waitFor({ state: 'hidden' });
+  await eventually(() => expect([ours, theirs].map((kept) => ORIGINAL.replace(line, kept))).toContain(github.read('충돌.md')));
+
+  // 본문에서 한쪽을 손으로 지워도 안내가 사라진다.
+  const kept = github.read('충돌.md')!.split('\n').find((each) => each.includes('공유 금지'))!;
+  await typeAfter(page, '공유 금지', ' 웹');
+  github.push('충돌.md', (t) => t.replace(kept, `${kept} 밖`));
+  await mate.getByText('두 글을 모두 남겼습니다').waitFor();
+  await editor(mate).getByText('공유 금지 밖').click({ clickCount: 3 });
+  await mate.keyboard.press('Backspace');
+  for (const each of [page, mate]) await each.locator('#overlaps').waitFor({ state: 'hidden' });
+  await eventually(() => expect(github.read('충돌.md')).toBe(ORIGINAL.replace(line, `${kept} 웹`)));
 });
 
 test('새 문서를 만들면 본문을 누르지 않고 바로 쓸 수 있다', async () => {

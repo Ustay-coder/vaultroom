@@ -61,6 +61,20 @@ header > button { flex: none; }
 #editor:empty { padding: 0; }
 @keyframes appear { from { visibility: hidden; } }
 .notice pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
+#overlaps p { word-break: keep-all; }
+#overlaps ul { display: grid; gap: 12px; max-height: 50dvh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+#overlaps li { display: grid; gap: 8px; }
+.side { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 8px 12px; border-left: 3px solid var(--tone); border-radius: 4px; background: var(--page); }
+.side small { color: var(--tone); font-weight: 700; overflow-wrap: anywhere; }
+.side pre { grid-row: 2; max-height: 8em; margin: 0; font-family: inherit; line-height: 1.6; overflow-wrap: anywhere; }
+.side.gone pre { color: var(--quiet); }
+#overlaps button { padding: 4px 10px; font-size: 14px; }
+.side button { grid-area: 1 / 2 / 3; }
+@media (pointer: coarse) { #overlaps button { min-height: 40px; } }
+.vr-web { --tone: light-dark(#1d5fbf, #8ab8ff); }
+.vr-outside { --tone: light-dark(#9a5b00, #f0b75e); }
+.cm-editor .vr-overlap { background: color-mix(in srgb, var(--tone) 12%, var(--page)); box-shadow: inset 3px 0 var(--tone); }
+.vr-overlap[data-who]::after { content: attr(data-who); float: right; margin-left: 12px; color: var(--tone); font-size: 12px; font-weight: 700; }
 #app { display: grid; grid-template: auto 1fr / 260px minmax(0, 1fr); min-height: 100dvh; }
 header { grid-column: 1 / -1; }
 #menu { display: none; }

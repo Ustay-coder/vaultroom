@@ -1,6 +1,8 @@
 import { beforeEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { RemoteError, type RemoteDoc, type RemoteFile, type SaveRequest } from '../src/worker/github.ts';
+import type { OverlapSide } from '../src/shared/protocol.ts';
+import { findRange } from '../src/shared/range.ts';
 import { initialSyncState, restoreRemoved, syncDoc, type SyncState } from '../src/worker/sync.ts';
 
 class FakeRemote implements RemoteDoc {
@@ -28,6 +30,12 @@ class FakeRemote implements RemoteDoc {
       throw new RemoteError('연결 끊김');
     }
     return { sha: this.file!.sha };
+  }
+  /** null이면 기록을 읽지 못하는 상황이다. */
+  author: string | null = '도윤';
+  async lastEdit() {
+    if (this.author === null) throw new RemoteError('연결 끊김');
+    return { names: [this.author], at: 0 };
   }
   async findSaves(ids: string[]) {
     return new Set(ids.filter((id) => this.saves.some((s) => s.id === id)));
@@ -115,13 +123,30 @@ test('CRLF 문서는 CRLF로 저장한다', async () => {
   expect(remote.file!.text).toBe('웹 하나\r\n둘\r\n');
 });
 
-test('같은 자리를 고치면 양쪽 내용을 남기고 합치기 전 두 글을 보관한다', async () => {
+test('같은 자리를 고치면 두 줄로 남기고 누구의 글이 어디에 있는지 기억한다', async () => {
+  const change = (word: string) => {
+    text.delete(4, 3);
+    text.insert(4, word);
+  };
+  const read = ({ names, range }: OverlapSide) => {
+    const { from, to } = findRange(text.doc!, range!)!;
+    return [names.join(), text.toString().slice(from, to)];
+  };
   remote.push('회의는 월요일\n');
   await sync();
-  text.delete(4, 3);
-  text.insert(4, '화요일');
+  state.editors = ['지안'];
+  change('화요일');
   remote.push('회의는 수요일\n');
   await sync();
-  expect(state.conflict).toMatchObject({ web: '회의는 화요일\n', remote: '회의는 수요일\n' });
-  expect(remote.file!.text).toMatch(/화요일.*수요일/);
+  expect(remote.file!.text).toBe('회의는 화요일\n회의는 수요일\n');
+  expect(state.overlaps.map(({ web, outside }) => [read(web), read(outside)])).toEqual([[['지안', '회의는 화요일'], ['도윤', '회의는 수요일']]]);
+
+  // 앞서 겹친 곳을 정리하지 않아도 함께 남고, 이름을 찾지 못해도 저장한다.
+  remote.author = null;
+  change('목요일');
+  remote.push(remote.file!.text.replace('화요일', '금요일'));
+  await sync();
+  expect(remote.file!.text).toBe('회의는 목요일\n회의는 금요일\n회의는 수요일\n');
+  expect(state.overlaps).toHaveLength(2);
+  expect(read(state.overlaps[1]!.outside)).toEqual(['', '회의는 금요일']);
 });

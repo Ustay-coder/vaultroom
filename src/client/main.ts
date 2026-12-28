@@ -21,6 +21,7 @@ import { belowToolbar, setupInsert, trackPlace } from './insert.ts';
 import { listTab } from './lists.ts';
 import { setupSearch } from './search.ts';
 import { showEdit } from './edited.ts';
+import { overlapMarks, showOverlaps } from './overlaps.ts';
 import { linkSuggestions } from './wikilinks.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -122,6 +123,7 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
 
   let room: RoomStatus | null = null;
   let opened = false;
+  let editor: EditorView | null = null;
   let problem: SaveError | null = null;
   const render = () => {
     const save = room?.save;
@@ -147,6 +149,7 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
     }
     render();
     showEdit(room.edit);
+    if (editor) showOverlaps(editor, doc, room.overlaps);
   };
   provider.on('status', render);
   provider.awareness.on('change', () => renderPeople(provider));
@@ -168,7 +171,6 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
     if (!event.repeat) send('save');
   });
   $('#removed button').onclick = () => send('restore');
-  $('#conflict > button').onclick = () => send('dismiss-conflict');
   render();
   renderPeople(provider);
 
@@ -212,9 +214,12 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
         imageUpload(images),
         linkSuggestions(() => ({ source: path, files: docs.files(), top: folder })),
         belowToolbar,
+        overlapMarks(send),
         yCollab(text, provider.awareness),
       ],
     });
+    editor = view;
+    if (room) showOverlaps(view, doc, room.overlaps);
     const place = trackPlace(view);
     setupImageButton(view, images, place);
     setupInsert(view, place);
@@ -260,9 +265,6 @@ function renderStatus(room: RoomStatus | null, connected: boolean, opened: boole
   // 저장소에 있는 문서만 지울 수 있다.
   $('#delete').hidden = !opened || !save || room!.isNew || save.kind === 'removed';
   $('#removed').hidden = save?.kind !== 'removed';
-  $('#conflict').hidden = !room?.conflict;
-  $('#conflict-web').textContent = room?.conflict?.web ?? '';
-  $('#conflict-remote').textContent = room?.conflict?.remote ?? '';
 }
 
 function renderPeople(provider: WebsocketProvider) {

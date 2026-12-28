@@ -1,6 +1,6 @@
 import type * as Y from 'yjs';
 import { mergeRemote } from '../shared/merge.ts';
-import type { Conflict, Edit } from '../shared/protocol.ts';
+import type { Edit, Overlap } from '../shared/protocol.ts';
 import type { RemoteDoc } from './github.ts';
 
 /** 웹 편집기와 저장소가 마지막으로 일치한 내용. 줄바꿈은 LF로 맞춰 둔다. */
@@ -16,7 +16,8 @@ export interface SyncState {
   crlf: boolean;
   removed: boolean;
   editors: string[];
-  conflict: Conflict | null;
+  /** 아직 누가 고르지 않은 겹친 곳. */
+  overlaps: Overlap[];
   /** 저장된 내용을 마지막으로 고친 일. sha가 base와 다르면 지난 내용의 것이다. */
   edit: (Edit & { sha: string }) | null;
 }
@@ -27,7 +28,7 @@ export const initialSyncState = (): SyncState => ({
   crlf: false,
   removed: false,
   editors: [],
-  conflict: null,
+  overlaps: [],
   edit: null,
 });
 
@@ -67,16 +68,24 @@ export async function syncDoc(
       }
     } else {
       state.removed = false;
+      const fresh: Overlap[] = [];
       if (file.sha !== state.base?.sha) {
         const incoming = toLF(file.text);
-        const web = text.toString();
-        if (mergeRemote(text, state.base?.text ?? '', incoming)) {
-          state.conflict = { at: Date.now(), web, remote: incoming };
+        for (const { web, outside } of mergeRemote(text, state.base?.text ?? '', incoming)) {
+          const overlap = { id: crypto.randomUUID(), web: { names: [...state.editors], range: web }, outside: { names: [], range: outside } };
+          state.overlaps.push(overlap);
+          fresh.push(overlap);
         }
         state.crlf = file.text.includes('\r\n');
         state.base = { text: incoming, sha: file.sha };
       }
       persist();
+      if (fresh.length) {
+        // 우리가 저장하고 나면 마지막 수정이 우리 것이 되므로 지금 찾는다. 이름을 몰라도 저장은 한다.
+        const names = (await remote.lastEdit().catch(() => null))?.names ?? [];
+        for (const { outside } of fresh) outside.names = names;
+        persist();
+      }
     }
 
     const next = text.toString();

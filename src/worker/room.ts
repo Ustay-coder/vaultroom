@@ -4,6 +4,7 @@ import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { hunksBetween } from '../shared/merge.ts';
+import { findRange } from '../shared/range.ts';
 import {
   MESSAGE_AWARENESS,
   MESSAGE_COMMAND,
@@ -11,7 +12,9 @@ import {
   MESSAGE_STATUS,
   MESSAGE_SYNC,
   type Command,
+  type Overlap,
   type Edit,
+  type Keep,
   type RoomStatus,
   type SaveState,
 } from '../shared/protocol.ts';
@@ -25,8 +28,8 @@ interface Cursor {
   state: string;
 }
 
-/** 에이전트의 수정. 접속한 사람의 입력처럼 편집한 사람을 남기고 저장한다. */
-class AgentEdit {
+/** 에이전트의 수정이나 겹친 글 정리처럼 서버가 누구를 대신해 고친 것. 접속한 사람의 입력처럼 편집한 사람을 남기고 저장한다. */
+class ServerEdit {
   constructor(readonly name: string) {}
 }
 
@@ -151,7 +154,7 @@ export class DocRoom extends DurableObject<Env> {
         this.#text.delete(hunk.start, hunk.end - hunk.start);
         this.#text.insert(hunk.start, hunk.insert);
       }
-    }, new AgentEdit(name));
+    }, new ServerEdit(name));
     await this.#enqueue(true).catch(() => {});
     if (this.#save.kind === 'error') return { ok: true, saved: false, message: `문서는 고쳤지만 저장소에 아직 저장하지 못했습니다. 자동으로 다시 저장합니다 (${this.#save.message})` };
     return { ok: true, saved: true, message: '고치고 저장소에 커밋했습니다' };
@@ -224,7 +227,7 @@ export class DocRoom extends DurableObject<Env> {
       } else if (type === MESSAGE_AWARENESS) {
         this.#onAwareness(ws, decoding.readVarUint8Array(decoder));
       } else if (type === MESSAGE_COMMAND) {
-        await this.#command(decoding.readVarString(decoder) as Command);
+        await this.#command(decoding.readVarString(decoder) as Command, (ws.deserializeAttachment() as Connection).name);
       } else if (type !== MESSAGE_QUERY_AWARENESS) {
         ws.close(1003, 'unknown message');
       }
@@ -256,15 +259,34 @@ export class DocRoom extends DurableObject<Env> {
     if (this.ctx.getWebSockets().length) await this.#schedule(Number(this.env.POLL_MS));
   }
 
-  async #command(command: Command) {
-    if (command === 'dismiss-conflict') {
-      this.#sync.conflict = null;
-      this.#persistSync();
-      this.#announce();
-      return;
-    }
+  async #command(command: Command, name: string) {
+    const [kind, keep, id] = command.split(':');
+    if (kind === 'settle') return this.#settle(id!, keep as Keep, name);
     if (command === 'restore') restoreRemoved(this.#sync);
     await this.#enqueue(true).catch(() => {});
+  }
+
+  /** 겹친 두 글에서 고르지 않은 쪽을 지운다. 두 사람이 함께 눌러도 먼저 누른 것만 따라서 두 글이 다 지워지는 일이 없다. */
+  #settle(id: string, keep: Keep, name: string) {
+    const overlap = this.#sync.overlaps.find((each) => each.id === id);
+    if (!overlap) return;
+    this.#dropOverlaps([overlap]);
+    const drop = keep === 'web' ? overlap.outside.range : keep === 'outside' ? overlap.web.range : null;
+    const found = drop && findRange(this.#doc, drop);
+    if (!found) return;
+    // 빈 줄이 남지 않게 줄바꿈 하나를 함께 지운다.
+    const text = this.#text.toString();
+    let { from, to } = found;
+    if ((from === 0 || text[from - 1] === '\n') && text[to] === '\n') to++;
+    else if (to === text.length && text[from - 1] === '\n') from--;
+    this.#doc.transact(() => this.#text.delete(from, to - from), new ServerEdit(name));
+  }
+
+  #dropOverlaps(gone: Overlap[]) {
+    if (!gone.length) return;
+    this.#sync.overlaps = this.#sync.overlaps.filter((each) => !gone.includes(each));
+    this.#persistSync();
+    this.#announce();
   }
 
   /** 저장소와 맞추는 작업은 한 번에 하나만 돈다. */
@@ -326,9 +348,11 @@ export class DocRoom extends DurableObject<Env> {
       message(MESSAGE_SYNC, (e) => syncProtocol.writeUpdate(e, update)),
       origin instanceof WebSocket ? origin : null,
     );
-    if (!(origin instanceof WebSocket || origin instanceof AgentEdit)) return;
+    // 본문에서 한쪽 글을 손으로 지웠으면 이미 정리한 것이다.
+    this.#dropOverlaps(this.#sync.overlaps.filter(({ web, outside }) => [web, outside].some(({ range }) => range && !findRange(this.#doc, range))));
+    if (!(origin instanceof WebSocket || origin instanceof ServerEdit)) return;
 
-    const { name } = origin instanceof AgentEdit ? origin : (origin.deserializeAttachment() as Connection);
+    const { name } = origin instanceof ServerEdit ? origin : (origin.deserializeAttachment() as Connection);
     const joined = !!name && !this.#sync.editors.includes(name);
     if (joined) {
       this.#sync.editors.push(name);
@@ -349,7 +373,7 @@ export class DocRoom extends DurableObject<Env> {
   }
 
   #setSave(save: SaveState) {
-    if (JSON.stringify(save) === JSON.stringify(this.#save) && !this.#sync.conflict) return;
+    if (JSON.stringify(save) === JSON.stringify(this.#save) && !this.#sync.overlaps.length) return;
     this.#save = save;
     this.#announce();
   }
@@ -360,7 +384,7 @@ export class DocRoom extends DurableObject<Env> {
 
   #statusMessage() {
     const isNew = this.#loaded && !this.#sync.base && !this.#sync.removed;
-    const status: RoomStatus = { room: this.#room, path: this.#path ?? '', isNew, save: this.#save, conflict: this.#sync.conflict, edit: this.#edit };
+    const status: RoomStatus = { room: this.#room, path: this.#path ?? '', isNew, save: this.#save, overlaps: this.#sync.overlaps, edit: this.#edit };
     return message(MESSAGE_STATUS, (e) => encoding.writeVarString(e, JSON.stringify(status)));
   }
 
@@ -425,7 +449,7 @@ export class DocRoom extends DurableObject<Env> {
     });
   }
 
-  /** 기준 내용과 충돌 내용이 각각 1MB까지라 한 행에 담기지 않을 수 있다. */
+  /** 기준 내용과 확인하지 못한 저장이 각각 1MB까지라 한 행에 담기지 않을 수 있다. */
   #persistSync() {
     const json = JSON.stringify(this.#sync);
     this.ctx.storage.transactionSync(() => {
@@ -438,7 +462,10 @@ export class DocRoom extends DurableObject<Env> {
 
   #loadSync(): SyncState | null {
     const rows = this.ctx.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key LIKE 'sync:%' ORDER BY key").toArray();
-    return rows.length ? (JSON.parse(rows.map((r) => JSON.parse(r.value) as string).join('')) as SyncState) : null;
+    if (!rows.length) return null;
+    // 전에는 합치기 전 두 글을 conflict에 통째로 두었다. 이제 쓰지 않으니 버린다.
+    const { conflict: _, ...state } = JSON.parse(rows.map((r) => JSON.parse(r.value) as string).join('')) as SyncState & { conflict?: unknown };
+    return state;
   }
 
   #meta<T>(key: string): T | null {

@@ -22,6 +22,8 @@ export interface RemoteDoc {
   write(save: SaveRequest): Promise<{ sha: string } | 'stale'>;
   /** 응답을 받지 못한 저장이 실제로 커밋됐는지 확인한다. 커밋된 저장의 id를 돌려준다. */
   findSaves(ids: string[]): Promise<Set<string>>;
+  /** 저장소 기록에서 마지막으로 고친 사람과 시각. */
+  lastEdit(): Promise<Edit | null>;
 }
 
 export class RemoteError extends Error {}

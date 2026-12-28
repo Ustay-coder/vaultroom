@@ -54,11 +54,9 @@
           <p>이 문서가 삭제됐습니다. 지금 보이는 내용은 저장되지 않습니다.</p>
           <button type="button">이 내용으로 다시 만들기</button>
         </section>
-        <section id="conflict" class="notice" role="alert" hidden>
-          <p>웹과 저장소에서 같은 부분을 고쳐 두 내용을 모두 남겼습니다. 겹친 부분을 확인해 주세요.</p>
-          <details><summary>합치기 전 웹 내용</summary><pre id="conflict-web"></pre></details>
-          <details><summary>합치기 전 저장소 내용</summary><pre id="conflict-remote"></pre></details>
-          <button type="button">확인했습니다</button>
+        <section id="overlaps" class="notice" aria-label="겹친 글" hidden>
+          <p role="alert"></p>
+          <ul></ul>
         </section>
         <p id="upload-note" role="status"></p>
         <p id="empty" hidden>왼쪽 목록에서 문서를 고르거나 새 문서를 만드세요.</p>
