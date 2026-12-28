@@ -1,0 +1,32 @@
+.vaultroom dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--size-4-2) var(--size-4-4);
+}
+
+.vaultroom dt {
+  color: var(--text-muted);
+}
+
+.vaultroom dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.vaultroom progress {
+  width: 100%;
+}
+
+.vaultroom details ul {
+  max-height: 200px;
+  overflow: auto;
+}
+
+.vaultroom-help {
+  color: var(--text-muted);
+}
+
+.vaultroom-warning {
+  color: var(--text-warning);
+}
