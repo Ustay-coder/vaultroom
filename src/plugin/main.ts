@@ -42,12 +42,7 @@ export default class VaultroomPlugin extends Plugin {
     this.modal?.close();
     this.modal = new MoveModal(this.app, this, link, saved, gitRepo);
     this.modal.open();
-    // 창은 마지막에 쓴 창에 뜬다. 설정 창이 따로 열려 있었으면 볼트 창으로 옮긴다.
-    const { doc, win } = this.app.workspace.rootSplit;
-    if (this.modal.containerEl.ownerDocument === doc) return;
-    doc.body.append(this.modal.containerEl);
-    win.focus();
-    this.modal.contentEl.querySelector('button')?.focus();
+    this.modal.moveTo(this.app.workspace.rootSplit);
   }
 
   /** 볼트를 이미 GitHub와 동기화하고 있으면 그 저장소. */
@@ -62,6 +57,7 @@ const megabytes = (bytes: number) => (bytes < 1e6 ? '1MB 미만' : `${count(Math
 class MoveModal extends Modal {
   isMoving = false;
   private readonly running = new AbortController();
+  private readonly closed = new AbortController();
   private readonly choice: Choice;
   private token: string | null = null;
 
@@ -92,7 +88,18 @@ class MoveModal extends Modal {
     this.showStart();
   }
 
+  /** 창은 마지막에 쓴 창에 뜬다. 설정 창이 따로 열려 있었으면 볼트 창으로 옮긴다. */
+  moveTo({ doc, win }: { doc: Document; win: Window }) {
+    if (this.containerEl.ownerDocument === doc) return;
+    doc.body.append(this.containerEl);
+    win.focus();
+    this.contentEl.querySelector('button')?.focus();
+    // 옵시디언은 처음 뜬 창에서만 Esc를 받는다.
+    doc.addEventListener('keydown', (event) => event.key === 'Escape' && this.close(), { signal: this.closed.signal });
+  }
+
   override onClose() {
+    this.closed.abort();
     this.isMoving = false;
     this.running.abort(new Stopped('멈췄습니다.'));
     this.contentEl.empty();
