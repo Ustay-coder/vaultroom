@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
-export default defineConfig({ root: 'src/client', build: { outDir: '../../dist', emptyOutDir: true } });
+export default defineConfig({ root: 'src/client', plugins: [tailwindcss()], build: { outDir: '../../dist', emptyOutDir: true } });

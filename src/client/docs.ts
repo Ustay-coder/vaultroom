@@ -295,7 +295,9 @@ function ask(
     choices.append(
       '혹시 이 폴더인가요?',
       ...found.similar.map((folder) => {
-        const choice = Object.assign(document.createElement('button'), { type: 'button', textContent: folder });
+        const choice = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: folder });
+        choice.dataset['variant'] = 'outline';
+        choice.dataset['size'] = 'sm';
         choice.onclick = () => {
           input('folder').value = folder;
           reset();

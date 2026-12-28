@@ -57,7 +57,7 @@ async function start() {
     clearTimeout(slow);
     $('#opening').hidden = true;
     $('#empty').hidden = false;
-    for (const id of ['#more', '#save']) $(id).hidden = true;
+    for (const id of ['#more-menu', '#save']) $(id).hidden = true;
     showUnsent(left);
     return;
   }
