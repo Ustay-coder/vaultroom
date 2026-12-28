@@ -6,6 +6,8 @@ export const MESSAGE_AWARENESS = 1;
 export const MESSAGE_QUERY_AWARENESS = 3;
 export const MESSAGE_STATUS = 10;
 export const MESSAGE_COMMAND = 11;
+/** 받은 그대로 돌려준다. 앞서 보낸 글이 서버에 닿았는지 확인하는 데 쓴다. */
+export const MESSAGE_ECHO = 12;
 
 export type SaveState =
   | { kind: 'saved' }
