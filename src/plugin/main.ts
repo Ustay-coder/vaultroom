@@ -38,16 +38,16 @@ export default class VaultroomPlugin extends Plugin {
 
   private async open(link: Link) {
     const [saved, gitRepo] = [await this.saved(), await this.gitRepo()];
-    // 새 창은 초점이 있는 창에 뜬다. 설정 창이 따로 열려 있어도 볼트 창에 띄운다.
-    const { win } = this.app.workspace.rootSplit;
-    if (activeWindow !== win) {
-      win.focus();
-      await sleep(100);
-    }
     if (this.modal?.isMoving) return void new Notice('이미 옮기고 있습니다. 끝난 뒤에 다시 눌러 주세요.');
     this.modal?.close();
     this.modal = new MoveModal(this.app, this, link, saved, gitRepo);
     this.modal.open();
+    // 창은 마지막에 쓴 창에 뜬다. 설정 창이 따로 열려 있었으면 볼트 창으로 옮긴다.
+    const { doc, win } = this.app.workspace.rootSplit;
+    if (this.modal.containerEl.ownerDocument === doc) return;
+    doc.body.append(this.modal.containerEl);
+    win.focus();
+    this.modal.contentEl.querySelector('button')?.focus();
   }
 
   /** 볼트를 이미 GitHub와 동기화하고 있으면 그 저장소. */
