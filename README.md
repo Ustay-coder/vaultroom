@@ -119,6 +119,16 @@ Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지�
 - 숨김 폴더(`.obsidian` 등)와 90MB가 넘는 파일은 옮기지 않습니다. 1MB가 넘거나 UTF-8이 아닌 문서는 옮기지만 웹에서 열 수 없습니다.
 - 플러그인은 연결한 Vaultroom에만 파일을 보냅니다. 연결 권한은 24시간 뒤 끝나고 디스크에 저장하지 않습니다.
 
+### Obsidian plugin (English)
+
+The plugin copies your vault to a [Vaultroom](https://github.com/Ustay-coder/vaultroom) site that you or your team host. It is a one-time copy that you can repeat, not a continuous sync. The plugin's interface is in Korean.
+
+To use it, open your Vaultroom site, choose **옵시디언에서 가져오기** (Import from Obsidian), and confirm in the window that opens in Obsidian.
+
+- **Account:** you need access to a Vaultroom site. If the site uses Google sign-in, you must be an administrator of it.
+- **Network use:** after you press **옮기기** (Move), the plugin sends your notes and attachments to the Vaultroom site shown in that window, which stores them in the site's GitHub repository. It contacts no other service and collects no telemetry.
+- **Files:** the plugin never changes your notes. It skips hidden folders, except that it reads `.git/config` in the vault to warn you if the vault already syncs with GitHub. It stores a random vault ID and the last site address in its own settings.
+
 ### 이미 GitHub와 동기화하는 볼트
 
 볼트를 이미 GitHub 저장소로 동기화하고 있다면 변환할 것이 없습니다. 연결하기 전에 볼트가 있는 컴퓨터마다 점검을 실행하세요.
