@@ -10,7 +10,7 @@ interface TreeChange {
 }
 
 /** 이 앱이 쓰는 GitHub API만 흉내 낸 서버. 파일 sha 검사, ETag, 앞선 커밋이 있으면 거절하는 규칙은 실제와 같게 한다. */
-export async function startFakeGitHub(files: Record<string, string>) {
+export async function startFakeGitHub(files: Record<string, string>, { empty = false } = {}) {
   let store: Files = new Map(Object.entries(files));
   let head = 'c0';
   let count = 0;
@@ -55,6 +55,8 @@ export async function startFakeGitHub(files: Record<string, string>) {
       return send(200, { data: { repository: Object.fromEntries(found.map(([, key, id]) => [key, { text: blobs.get(id!), isTruncated: false }])) } });
     }
     const route = url.pathname.replace('/repos/o/r', '');
+    // 커밋이 하나도 없는 저장소. 첫 파일을 올리기 전에는 브랜치도 없다.
+    if (empty && req.method === 'GET') return send(route.startsWith('/git/') || route === '/commits' ? 409 : 404);
     if (route === '/branches/main') return send(200, {});
     if (route.startsWith('/commits/')) {
       const i = log.findIndex((c) => c.sha === route.slice(9));
@@ -132,6 +134,7 @@ export async function startFakeGitHub(files: Record<string, string>) {
     let text = bytes.toString();
     if (!Buffer.from(text).equals(bytes)) binaries.set((text = `binary ${binaries.size}`), bytes);
     store.set(path, text);
+    empty = false;
     advance(path, input.message);
     send(200, { content: { sha: sha(text) } });
   });

@@ -1,7 +1,7 @@
 import { FileIndex, movedPath, rewriteLinks, type Move } from '../shared/links.ts';
 import { pathKey } from '../shared/path.ts';
 import type { DeletedDoc } from '../shared/protocol.ts';
-import { blobSha, decodeBase64, editOf, githubRequest, isOurs, removedBy, type Commit, RemoteError, UnsupportedError, type GitHubConfig } from './github.ts';
+import { addFile, blobSha, decodeBase64, editOf, githubRequest, isOurs, removedBy, type Commit, RemoteError, UnsupportedError, type GitHubConfig } from './github.ts';
 
 export interface Entry {
   path: string;
@@ -31,6 +31,10 @@ const MAX_OUTSIDE = 30;
 const OUTSIDE_BATCH = 10;
 /** GitHub가 커밋 하나에서 한 번에 알려 주는 파일 수. */
 const COMMIT_FILES = 300;
+
+/** 빈 저장소에 첫 커밋으로 넣는 파일. 숨김 파일이라 웹과 옵시디언의 목록에 나오지 않는다. */
+const FIRST_FILE = '.vaultroom';
+const FIRST_TEXT = 'Vaultroom이 빈 저장소에서 시작하려고 만든 파일입니다. 지워도 됩니다.\n';
 
 /** parent는 지우기 바로 앞 커밋. 지운 내용이 거기 있다. */
 type Deletion = DeletedDoc & { parent: string };
@@ -232,7 +236,13 @@ export class GitHubRepo {
   }
 
   async #readHead(): Promise<string> {
-    const res = await this.#request(`/git/ref/heads/${this.#branch}`, { headers: this.#head ? { 'If-None-Match': this.#head.etag } : {} });
+    const read = () => this.#request(`/git/ref/heads/${this.#branch}`, { headers: this.#head ? { 'If-None-Match': this.#head.etag } : {} });
+    let res = await read();
+    // 막 만든 저장소에는 커밋도 브랜치도 없어 409가 온다. 첫 커밋을 올리면 브랜치가 생긴다.
+    if (res.status === 409) {
+      await addFile(this.config, FIRST_FILE, new TextEncoder().encode(FIRST_TEXT), 'Vaultroom');
+      res = await read();
+    }
     if (res.status === 304 && this.#head) return this.#head.commit;
     if (!res.ok) throw new RemoteError(`저장소나 브랜치를 읽을 수 없습니다 (${res.status})`);
     const commit = (await res.json<{ object: { sha: string } }>()).object.sha;
