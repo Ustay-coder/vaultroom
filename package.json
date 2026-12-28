@@ -6,12 +6,13 @@
   "license": "MIT",
   "scripts": {
     "build": "vite build",
+    "build:plugin": "vite build -c vite.plugin.config.ts",
     "dev": "vite build && wrangler dev",
     "deploy": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/deploy.ts",
     "check-vault": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/check-vault.ts",
-    "typecheck": "tsc -p . && tsc -p src/client",
+    "typecheck": "tsc -p . && tsc -p src/client && tsc -p src/plugin",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run build && npm test"
+    "check": "npm run typecheck && npm run build && npm run build:plugin && npm test"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -39,6 +40,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
+    "obsidian": "^1.16.0",
     "playwright": "^1.66.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
@@ -46,5 +48,11 @@
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0",
     "ws": "^8.23.4"
+  },
+  "overrides": {
+    "obsidian": {
+      "@codemirror/view": "$@codemirror/view",
+      "@codemirror/state": "$@codemirror/state"
+    }
   }
 }
