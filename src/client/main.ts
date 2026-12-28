@@ -12,6 +12,7 @@ import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus, type Sa
 import { findHash, linkTarget } from '../shared/links.ts';
 import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
+import { setupHeader, showPeople, showTitle } from './header.ts';
 import { setupAgents } from './agents.ts';
 import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
@@ -33,6 +34,7 @@ async function start() {
   if (!res.ok) return void (document.body.textContent = await res.text());
   const { name, admin, defaultDoc, folder } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string };
   $('#app').hidden = false;
+  setupHeader();
   $('#logout').onclick = async () => {
     if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload();
   };
@@ -48,7 +50,7 @@ async function start() {
     clearTimeout(slow);
     $('#opening').hidden = true;
     $('#empty').hidden = false;
-    for (const id of ['#rename', '#save']) $(id).hidden = true;
+    for (const id of ['#more', '#save']) $(id).hidden = true;
     return;
   }
   open(asked ?? defaultDoc, name, docs, folder, () => clearTimeout(slow));
@@ -105,7 +107,7 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
   }
   const showPath = () => {
     document.title = titleOf(path);
-    $('#title').textContent = path.slice(folder.length).replace(/\.md$/, '');
+    showTitle(path.slice(folder.length).replace(/\.md$/, ''));
     docs.setCurrent(path);
   };
   showPath();
@@ -217,7 +219,7 @@ function open(path: string, name: string, docs: Docs, folder: string, settled: (
     docs.onChange(() => view.dispatch({ effects: refreshPreview.of(null) }));
     goTo(decodeHash(location.hash.slice(1)));
     // 빈 문서는 바로 쓸 수 있게 한다. 글이 있는 문서는 읽으러 왔을 수 있어 커서를 두지 않는다.
-    if (!view.state.doc.length && document.activeElement === document.body) view.focus();
+    if (!view.state.doc.length && document.activeElement === document.body && !document.querySelector('.menu-open')) view.focus();
   });
 }
 
@@ -238,10 +240,10 @@ function renderStatus(room: RoomStatus | null, connected: boolean, opened: boole
   const SAVE = { saved: '저장됨', dirty: '닫아도 자동 저장됩니다', saving: '저장하는 중', removed: '저장 안 됨', error: '저장소 오류' };
   const statusText = () => {
     if (!opened) return problem ? '문서를 열지 못함' : '불러오는 중';
-    if (!connected) return '연결 중입니다. 쓴 내용은 연결되면 전송됩니다.';
+    if (!connected) return '연결 중. 쓴 글은 연결되면 보냅니다';
     if (!room) return '불러오는 중';
     if (problem) return SAVE.error;
-    return room.isNew && room.save.kind === 'saved' ? '아직 없는 문서입니다. 글을 쓰면 만들어집니다.' : SAVE[room.save.kind];
+    return room.isNew && room.save.kind === 'saved' ? '아직 없는 문서입니다. 쓰면 만들어집니다.' : SAVE[room.save.kind];
   };
   $('#status').textContent = statusText();
   // 서버와도 끊겼으면 지금 쓰는 글이 보관된다고 말할 수 없다.
@@ -262,16 +264,7 @@ function renderStatus(room: RoomStatus | null, connected: boolean, opened: boole
 }
 
 function renderPeople(provider: WebsocketProvider) {
-  $('#people').replaceChildren(
-    ...[...provider.awareness.getStates().values()]
-      .filter((state) => state['user'])
-      .map(({ user }) => {
-        const item = document.createElement('li');
-        item.textContent = user.name;
-        item.style.setProperty('--color', user.color);
-        return item;
-      }),
-  );
+  showPeople([...provider.awareness.getStates().values()].filter((state) => state['user']).map((state) => state['user']));
 }
 
 void start();

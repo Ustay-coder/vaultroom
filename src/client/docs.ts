@@ -154,11 +154,27 @@ export async function showDocs(top: string): Promise<Docs> {
       if (res.ok) location.href = docUrl(path);
       return res;
     });
-  $('#menu').onclick = () => {
-    const open = $('#app').classList.toggle('menu-open');
-    $('#menu').setAttribute('aria-expanded', String(open));
-    if (open) place();
+  const menu = $('#menu');
+  const showList = (open: boolean) => {
+    $('#app').classList.toggle('menu-open', open);
+    menu.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    menu.focus(); // 본문을 쓰던 중이면 화면 자판이 목록을 가리지 않게 내린다.
+    place();
   };
+  const listOpen = () => $('#app').classList.contains('menu-open');
+  menu.onclick = () => showList(!listOpen());
+  // 휴대폰에서는 목록이 본문을 덮으므로 목록 밖으로 나가면 닫는다. 목록에서 연 창은 #app 밖에 있어 걸리지 않는다.
+  const leave = (event: Event) => {
+    if (listOpen() && !(event.target as Element).closest('#sidebar, #menu')) showList(false);
+  };
+  $('#app').addEventListener('click', leave);
+  $('#app').addEventListener('focusin', leave);
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !listOpen() || document.querySelector('dialog[open]')) return;
+    showList(false);
+    menu.focus();
+  });
   setInterval(() => document.visibilityState === 'visible' && void refresh(), REFRESH_MS);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void refresh());
   let waiting = 0;
