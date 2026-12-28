@@ -1,3 +1,4 @@
+import { findFolder } from '../shared/folders.ts';
 import { FileIndex } from '../shared/links.ts';
 import { folderOf, isDocPath, newDocPath, titleOf } from '../shared/path.ts';
 
@@ -59,12 +60,14 @@ export async function showDocs(top: string): Promise<Docs> {
     if (row.top < box.top || row.bottom > box.bottom) sidebar.scrollTop += row.top - box.top - (box.height - row.height) / 2;
   };
 
+  /** 목록에 보이는 폴더. */
+  const allFolders = () => new Set((docs ?? []).flatMap((doc) => foldersAbove(doc, top)));
+  /** 폴더 칸에 고를 수 있는 이름. 목록을 아직 못 읽었으면 null. */
+  const folderNames = () => docs && [...allFolders()].sort(byName).map((folder) => folder.slice(top.length, -1));
+
   const render = () => {
-    const folders = new Set<string>();
-    for (const doc of docs ?? []) for (const folder of foldersAbove(doc, top)) folders.add(folder);
-    $('#folders').replaceChildren(
-      ...[...folders].sort(byName).map((folder) => Object.assign(document.createElement('option'), { value: folder.slice(top.length, -1) })),
-    );
+    const folders = allFolders();
+    $('#folders').replaceChildren(...(folderNames() ?? []).map((value) => Object.assign(document.createElement('option'), { value })));
 
     const list = (parent: string): HTMLUListElement => {
       const ul = document.createElement('ul');
@@ -130,8 +133,8 @@ export async function showDocs(top: string): Promise<Docs> {
   const askRenameFolder = (path: string) => {
     const help = '안에 있는 문서와 그림이 함께 옮겨지고, 그 문서를 가리키던 링크도 고칩니다. 문서가 많으면 조금 걸립니다.';
     const parent = folderOf(path);
-    const text = { title: '폴더 이름 바꾸기', submit: '바꾸기', help, name: path.slice(parent.length), folder: parent.slice(top.length, -1), labels: ['폴더 이름', '상위 폴더'] as const };
-    ask(top, text, async (doc) => {
+    const text = { title: '폴더 이름 바꾸기', submit: '바꾸기', submitNew: '새 폴더로 옮기기', help, name: path.slice(parent.length), folder: parent.slice(top.length, -1), labels: ['폴더 이름', '상위 폴더'] as const };
+    ask(top, folderNames, text, async (doc) => {
       const to = doc.replace(/\.md$/, '');
       const res = await fetch('/api/folders', { method: 'PATCH', body: JSON.stringify({ path, to }) });
       if (!res.ok) return res;
@@ -149,7 +152,7 @@ export async function showDocs(top: string): Promise<Docs> {
   };
 
   $('#create').onclick = () =>
-    ask(top, { title: '새 문서', submit: '만들기', help: '', name: '', folder: folderOf(current).slice(top.length, -1) }, async (path) => {
+    ask(top, folderNames, { title: '새 문서', submit: '만들기', submitNew: '새 폴더에 만들기', help: '', name: '', folder: folderOf(current).slice(top.length, -1) }, async (path) => {
       const res = await send('POST', { path });
       if (res.ok) location.href = docUrl(path);
       return res;
@@ -199,7 +202,7 @@ export async function showDocs(top: string): Promise<Docs> {
     refresh,
     askRename(path) {
       const help = '이 문서를 가리키는 다른 문서의 링크도 함께 고칩니다.';
-      ask(top, { title: '이름 바꾸기', submit: '바꾸기', help, name: titleOf(path), folder: folderOf(path).slice(top.length, -1) }, async (to) => {
+      ask(top, folderNames, { title: '이름 바꾸기', submit: '바꾸기', submitNew: '새 폴더로 옮기기', help, name: titleOf(path), folder: folderOf(path).slice(top.length, -1) }, async (to) => {
         const res = await send('PATCH', { path, to });
         // 열린 화면의 이름과 주소는 편집 서버가 알려 주는 대로 바뀐다.
         if (res.ok) await refresh();
@@ -245,7 +248,8 @@ const send = (method: string, body: unknown) => fetch('/api/docs', { method, bod
 
 function ask(
   top: string,
-  text: { title: string; submit: string; help: string; name: string; folder: string; labels?: readonly [name: string, folder: string] },
+  folderNames: () => string[] | null,
+  text: { title: string; submit: string; submitNew: string; help: string; name: string; folder: string; labels?: readonly [name: string, folder: string] },
   run: (path: string) => Promise<Response>,
 ) {
   const dialog = $<HTMLDialogElement>('#name-dialog');
@@ -256,17 +260,65 @@ function ask(
   $('#name-title').textContent = text.title;
   [$('#name-label').textContent, $('#folder-label').textContent] = text.labels ?? ['문서 이름', '폴더'];
   $('#name-help').textContent = text.help;
-  submit.textContent = text.submit;
   submit.disabled = false;
   error.textContent = '';
   input('name').value = text.name;
   input('folder').value = text.folder;
   form.querySelector<HTMLButtonElement>('[value=cancel]')!.onclick = () => dialog.close();
+  const note = $('#folder-note');
+  /** 새로 만들겠다고 확인을 기다리는 폴더. 폴더 칸을 고치면 처음부터 다시 묻는다. */
+  let asked: string | null = null;
+  const reset = () => {
+    asked = null;
+    note.replaceChildren();
+    submit.textContent = text.submit;
+  };
+  reset();
+  input('folder').oninput = reset;
+  /** 폴더 칸에 적은 폴더. 없던 폴더면 한 번 알리고 null을 돌려준다. */
+  const confirmFolder = (): string | null => {
+    const typed = input('folder').value;
+    if (typed === text.folder || typed === asked) return typed;
+    const names = folderNames();
+    const found = findFolder(typed, names ?? [], top);
+    if ('folder' in found) return found.folder;
+    asked = typed;
+    submit.textContent = text.submitNew;
+    const where = found.inside ? `'${found.inside}' 폴더 안에 ` : '';
+    const message = document.createElement('p');
+    message.textContent = names
+      ? `${where}'${found.made}' 폴더가 없습니다. 이대로 진행하면 새로 만듭니다.`
+      : `목록을 아직 불러오지 못해 '${found.made}' 폴더가 있는지 모릅니다. 없으면 새로 만듭니다.`;
+    note.replaceChildren(message);
+    if (!found.similar.length) return null;
+    const choices = document.createElement('div');
+    choices.append(
+      '혹시 이 폴더인가요?',
+      ...found.similar.map((folder) => {
+        const choice = Object.assign(document.createElement('button'), { type: 'button', textContent: folder });
+        choice.onclick = () => {
+          input('folder').value = folder;
+          reset();
+          submit.focus();
+        };
+        return choice;
+      }),
+    );
+    note.append(choices);
+    return null;
+  };
+  // 두 번 누르거나 Enter를 누르고 있어도 안내를 못 본 채 새 폴더가 생기지 않게 한다.
+  submit.onclick = (event) => void (event.detail > 1 && event.preventDefault());
+  form.onkeydown = (event) => void (event.key === 'Enter' && event.repeat && event.preventDefault());
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const target = newDocPath(top + input('folder').value, input('name').value);
-    if ('error' in target) return void (error.textContent = target.error);
     error.textContent = '';
+    const written = newDocPath(top + input('folder').value, input('name').value);
+    if ('error' in written) return void (error.textContent = written.error);
+    const folder = confirmFolder();
+    if (folder === null) return;
+    const target = newDocPath(top + folder, input('name').value);
+    if ('error' in target) return void (error.textContent = target.error);
     submit.disabled = true;
     const res = await run(target.path).catch(() => null);
     submit.disabled = false;

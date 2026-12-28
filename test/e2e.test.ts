@@ -507,6 +507,7 @@ test('폴더 목록에서 문서를 열고 새 문서를 만든다', async () =>
   await page.getByLabel('폴더', { exact: true }).fill('회의/정기');
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.dialog.png` });
   await page.getByRole('button', { name: '만들기' }).click();
+  await page.getByRole('button', { name: '새 폴더에 만들기' }).click();
   await list.getByRole('link', { name: '2026 회의록' }).waitFor();
   await editor(page).click();
   await page.keyboard.type('첫 회의');
@@ -521,6 +522,41 @@ test('폴더 목록에서 문서를 열고 새 문서를 만든다', async () =>
   await page.getByRole('button', { name: '문서 목록' }).click();
   await list.waitFor();
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.phone.png` });
+});
+
+test('폴더를 잘못 적으면 새 폴더를 만들기 전에 알리고 비슷한 폴더를 보여 준다', async () => {
+  const page = await join('지안', '홈.md');
+  const dialog = page.getByRole('dialog');
+  const folder = page.getByLabel('폴더', { exact: true });
+  const warning = dialog.getByText("'인시' 폴더가 없습니다");
+  const submitNew = dialog.getByRole('button', { name: '새 폴더에 만들기' });
+  await page.getByRole('navigation', { name: '문서 목록' }).getByText('인사', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '새 문서' }).click();
+  await page.getByLabel('문서 이름').fill('휴가 안내');
+  await folder.fill('인시');
+  // 습관처럼 두 번 눌러도 만들지 않는다.
+  await dialog.getByRole('button', { name: '만들기' }).dblclick();
+  await warning.waitFor();
+  await page.waitForTimeout(500);
+  expect(await submitNew.isVisible()).toBe(true);
+  expect(github.read('인시/휴가 안내.md')).toBeUndefined();
+  if (process.env['SCREENSHOT']) {
+    await page.screenshot({ path: process.env['SCREENSHOT'].replace('.png', '-new-folder.png') });
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.screenshot({ path: process.env['SCREENSHOT'].replace('.png', '-new-folder-phone.png') });
+  }
+
+  // 폴더 칸을 고치면 다시 묻는다.
+  await folder.fill('인시2');
+  expect(await submitNew.isVisible()).toBe(false);
+  await folder.fill('인시');
+  await folder.press('Enter');
+  await warning.waitFor();
+  await dialog.getByRole('button', { name: '인사', exact: true }).click();
+  expect(await folder.inputValue()).toBe('인사');
+  await dialog.getByRole('button', { name: '만들기' }).click();
+  await eventually(() => expect(github.read('인사/휴가 안내.md')).toBeDefined());
+  expect(github.read('인시/휴가 안내.md')).toBeUndefined();
 });
 
 test('목록은 연 문서의 폴더만 펼치고, 다른 문서를 열어도 펼친 폴더와 보던 위치를 기억한다', async () => {
@@ -619,7 +655,7 @@ test('이름을 바꾸는 동안에도 여럿이 쓴 글과 외부 커밋이 남
   github.onceBeforeRefUpdate(() => github.push('인사/온보딩.md', (t) => `${t}에이전트가 쓴 글\n`));
 
   const typed = '이름을 바꾸는 동안 계속 쓰는 글입니다 그래도 모두 남아야 합니다';
-  await Promise.all([typeAfter(b, '# 채용'.slice(2), typed), rename(a, '채용 계획', '인사/2026')]);
+  await Promise.all([typeAfter(b, '# 채용'.slice(2), typed), rename(a, '채용 계획', '인사/2026').then(() => a.getByRole('button', { name: '새 폴더로 옮기기' }).click())]);
 
   const to = '인사/2026/채용 계획.md';
   await eventually(() => expect(github.read(to)).toBe(`# 채용${typed}\n\n[[온보딩]]\n`));
@@ -681,6 +717,7 @@ test('폴더 이름을 바꾸면 안의 파일과 쓰던 글, 링크가 함께 �
   await typeAfter(a, '# 계획'.slice(2), ' 쓰던 글');
   github.onceBeforeRefUpdate(() => github.push('팀/기록/1월.md', (t) => `${t}에이전트가 쓴 글\n`));
   await renameFolder(a, '팀', '제품팀', '조직');
+  await a.getByRole('button', { name: '새 폴더로 옮기기' }).click();
   await a.getByText('문서 2개를 옮겼습니다. 다른 문서 1개의 링크도 고쳤습니다.').waitFor();
   expect(github.paths().filter((path) => path.startsWith('팀/'))).toEqual([]);
   expect(github.read('조직/제품팀/계획.md')).toBe('# 계획 쓰던 글\n\n[[조직/제품팀/기록/1월]] ![](그림/표.png)\n');
