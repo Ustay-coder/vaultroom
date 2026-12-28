@@ -1,3 +1,5 @@
+import type { TextRange } from './range.ts';
+
 /** y-websocket이 쓰는 번호(0~3)와 겹치지 않는 메시지 번호. */
 export const MESSAGE_SYNC = 0;
 export const MESSAGE_AWARENESS = 1;
@@ -14,12 +16,21 @@ export type SaveState =
   /** retry가 false면 문서 자체의 문제라 기다려도 풀리지 않는다. */
   | { kind: 'error'; message: string; retry: boolean };
 
-/** 웹과 저장소가 같은 자리를 고쳤을 때 합치기 직전의 두 내용. */
-export interface Conflict {
-  at: number;
-  web: string;
-  remote: string;
+/** 겹친 곳에서 한쪽이 고친 글. 그 부분을 지웠으면 range가 null이다. */
+export interface OverlapSide {
+  /** 알 수 없으면 비어 있다. */
+  names: string[];
+  range: TextRange | null;
 }
+
+/** 웹과 밖에서 같은 곳을 다르게 고쳐 두 글을 나란히 남긴 자리. 누가 고를 때까지 알린다. */
+export interface Overlap {
+  id: string;
+  web: OverlapSide;
+  outside: OverlapSide;
+}
+
+export type Keep = 'web' | 'outside' | 'both';
 
 /** 문서를 마지막으로 고친 일. */
 export interface Edit {
@@ -48,12 +59,12 @@ export interface RoomStatus {
   /** 저장소에 아직 파일이 없다. 글을 쓰면 만들어진다. */
   isNew: boolean;
   save: SaveState;
-  conflict: Conflict | null;
+  overlaps: Overlap[];
   /** 아직 모르거나 없는 문서면 null. */
   edit: Edit | null;
 }
 
-export type Command = 'save' | 'restore' | 'dismiss-conflict';
+export type Command = 'save' | 'restore' | `settle:${Keep}:${string}`;
 
 /** 사이트에서 추가한 구성원. */
 export interface Member {
