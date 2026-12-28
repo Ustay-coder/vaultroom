@@ -10,6 +10,8 @@ interface Saved {
 }
 
 export default class VaultroomPlugin extends Plugin {
+  private modal: MoveModal | null = null;
+
   override async onload() {
     this.registerObsidianProtocolHandler('vaultroom', (params) => {
       const link = readLink(params);
@@ -35,7 +37,17 @@ export default class VaultroomPlugin extends Plugin {
   }
 
   private async open(link: Link) {
-    new MoveModal(this.app, this, link, await this.saved(), await this.gitRepo()).open();
+    const [saved, gitRepo] = [await this.saved(), await this.gitRepo()];
+    // 새 창은 초점이 있는 창에 뜬다. 설정 창이 따로 열려 있어도 볼트 창에 띄운다.
+    const { win } = this.app.workspace.rootSplit;
+    if (activeWindow !== win) {
+      win.focus();
+      await sleep(100);
+    }
+    if (this.modal?.isMoving) return void new Notice('이미 옮기고 있습니다. 끝난 뒤에 다시 눌러 주세요.');
+    this.modal?.close();
+    this.modal = new MoveModal(this.app, this, link, saved, gitRepo);
+    this.modal.open();
   }
 
   /** 볼트를 이미 GitHub와 동기화하고 있으면 그 저장소. */
@@ -48,6 +60,7 @@ const count = (n: number) => n.toLocaleString('ko-KR');
 const megabytes = (bytes: number) => (bytes < 1e6 ? '1MB 미만' : `${count(Math.round(bytes / 1e6))}MB`);
 
 class MoveModal extends Modal {
+  isMoving = false;
   private readonly running = new AbortController();
   private readonly choice: Choice;
   private token: string | null = null;
@@ -80,6 +93,7 @@ class MoveModal extends Modal {
   }
 
   override onClose() {
+    this.isMoving = false;
     this.running.abort(new Stopped('멈췄습니다.'));
     this.contentEl.empty();
   }
@@ -120,9 +134,10 @@ class MoveModal extends Modal {
       bar.max = progress.total || 1;
       bar.value = progress.done;
       if (progress.stage === 'reading') text.setText(`파일을 읽고 있습니다. ${count(progress.total)}개 가운데 ${count(progress.done)}개`);
-      else text.setText(`${megabytes(progress.total)} 가운데 ${megabytes(progress.done)}를 보냈습니다.`);
+      else text.setText(`보내고 있습니다. ${megabytes(progress.total)} 가운데 ${megabytes(progress.done)}`);
     };
     const { signal } = this.running;
+    this.isMoving = true;
     try {
       this.token ??= await connect(this.send, this.link.code);
       const done = await migrate(this.send, this.token, this.saved.vault, this.choice.files, show, signal);
@@ -133,6 +148,8 @@ class MoveModal extends Modal {
       if (signal.aborted) return;
       if (!(error instanceof Stopped)) console.error('vaultroom move failed', error);
       this.showStart(error instanceof Stopped ? error.message : '옮기지 못했습니다. 다시 눌러 주세요.');
+    } finally {
+      this.isMoving = false;
     }
   }
 
