@@ -56,8 +56,8 @@ export function showOverlaps(view: EditorView, doc: Y.Doc, overlaps: Overlap[]) 
     const place = range && findRange(doc, range);
     return range && !place ? null : { who: names.length ? `${names.join(', ')} (${where})` : where, place };
   };
-  const shown = overlaps.flatMap(({ id, web, outside }) => {
-    const sides = { web: sideOf(web, '웹에서 고침'), outside: sideOf(outside, '밖에서 고침') };
+  const shown = overlaps.flatMap(({ id, web, outside, offline }) => {
+    const sides = { web: sideOf(web, offline ? '그사이 고침' : '웹에서 고침'), outside: sideOf(outside, offline ? '연결이 끊긴 동안 고침' : '밖에서 고침') };
     return sides.web && sides.outside ? [{ id, web: sides.web, outside: sides.outside }] : [];
   });
   if (shown.length || view.state.field(shownField).length) view.dispatch({ effects: setShown.of(shown) });

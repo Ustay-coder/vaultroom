@@ -28,6 +28,8 @@ export interface Overlap {
   id: string;
   web: OverlapSide;
   outside: OverlapSide;
+  /** outside가 저장소에서 온 글이 아니라 인터넷이 끊긴 화면에서 쓴 글이다. */
+  offline?: boolean;
 }
 
 export type Keep = 'web' | 'outside' | 'both';
@@ -64,7 +66,7 @@ export interface RoomStatus {
   edit: Edit | null;
 }
 
-export type Command = 'save' | 'restore' | `settle:${Keep}:${string}`;
+export type Command = 'save' | 'restore' | `settle:${Keep}:${string}` | `clash:${string}`;
 
 /** 사이트에서 추가한 구성원. */
 export interface Member {
