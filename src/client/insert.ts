@@ -31,9 +31,6 @@ export function setupInsert(view: EditorView, place: () => number) {
   bar.hidden = false;
   // 누르는 동안 본문의 초점과 휴대폰의 화면 자판이 사라지지 않게 한다.
   bar.addEventListener('mousedown', (event) => event.preventDefault());
-  new ResizeObserver(([entry]) => {
-    document.documentElement.style.setProperty('--header', `${entry!.borderBoxSize[0]!.blockSize}px`);
-  }).observe($('header'));
 
   $('#add-task').onclick = () => {
     view.dispatch(addTask(view.state, place()));

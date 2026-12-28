@@ -21,13 +21,23 @@
     </form>
     <div id="app" hidden>
       <header>
-        <button id="menu" type="button" aria-expanded="false" aria-controls="sidebar">문서 목록</button>
-        <strong id="title"></strong>
-        <ul id="people" aria-label="접속 중인 사람"></ul>
-        <span id="status" role="status"></span>
-        <button id="rename" type="button">이름 바꾸기</button>
-        <button id="delete" type="button" hidden>삭제</button>
+        <button id="menu" type="button" aria-label="문서 목록" aria-expanded="false" aria-controls="sidebar">목록</button>
+        <div id="about">
+          <strong id="title"></strong>
+          <ul id="people" aria-label="접속 중인 사람"></ul>
+          <span id="status" role="status"></span>
+          <span id="count"></span>
+        </div>
         <button id="save" type="button">지금 저장</button>
+        <button id="more" type="button" aria-label="더보기" title="더보기" popovertarget="more-menu">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" /></svg>
+        </button>
+        <div id="more-menu" popover>
+          <p id="more-people"></p>
+          <button id="save-item" type="button">지금 저장</button>
+          <button id="rename" type="button">이름 바꾸기</button>
+          <button id="delete" type="button" hidden>삭제</button>
+        </div>
       </header>
       <nav id="sidebar" aria-label="문서 목록">
         <button id="search" type="button">검색 <kbd aria-hidden="true"></kbd></button>

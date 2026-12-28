@@ -26,12 +26,29 @@ button { cursor: pointer; }
 .button { display: block; padding: 10px 12px; border-radius: 6px; text-align: center; text-decoration: none; }
 #agents, #members, #logout { display: block; padding: 4px 8px; border: 0; color: var(--quiet); font-size: 13px; }
 #agents { margin-top: 20px; }
-header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
-#title { margin-right: auto; overflow-wrap: anywhere; }
-#people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
-#people li { padding: 2px 8px; border-radius: 6px; border: 2px solid var(--color); }
-#status { color: var(--quiet); font-size: 14px; }
-#upload-note { position: fixed; bottom: 24px; left: 50%; z-index: 3; max-width: calc(100vw - 32px); margin: 0; padding: 10px 16px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-line; }
+/* 접속한 사람이나 저장 글이 바뀌어도 단추가 움직이지 않게, 늘어나고 줄어드는 것은 모두 #about 안에 둔다. */
+header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
+header > button { flex: none; }
+#about { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+#title { flex: 1 10 auto; display: flex; min-width: 8em; white-space: pre; }
+#title span { overflow: hidden; text-overflow: ellipsis; }
+#title .folder { flex: 0 1000 auto; color: var(--quiet); font-weight: 400; }
+#title .name { flex: 0 1 auto; }
+/* 한 줄에 다 못 들어가는 이름은 잘리지 않고 통째로 숨는다. 모두의 이름은 더보기에 있다. */
+#people { flex: 0 100 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; min-width: 0; height: 26px; margin: 0; padding: 0; overflow: hidden; list-style: none; font-size: 13px; line-height: 22px; }
+#people li { max-width: 100%; height: 26px; padding: 0 8px; overflow: hidden; border-radius: 6px; border: 2px solid var(--color); text-overflow: ellipsis; white-space: nowrap; }
+#status { flex: none; overflow: hidden; color: var(--quiet); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+#count { display: none; }
+#more { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; }
+#more svg { width: 20px; fill: currentColor; }
+#more-menu { position: fixed; inset: calc(var(--header, 59px) + 4px) 12px auto auto; min-width: 180px; max-width: min(300px, calc(100vw - 24px)); margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: inherit; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); }
+#more-menu button { display: block; width: 100%; padding: 9px 12px; border: 0; text-align: left; }
+#more-menu button:hover { background: var(--hover); }
+#more-menu #save-item { display: none; }
+#more-menu #delete { color: var(--error); }
+#more-people { margin: 0 0 4px; padding: 6px 12px 8px; border-bottom: 1px solid var(--line); color: var(--quiet); font-size: 13px; overflow-wrap: anywhere; }
+#more-people:empty { display: none; }
+#upload-note { position: fixed; bottom: 24px; left: 50%; z-index: 4; max-width: calc(100vw - 32px); margin: 0; padding: 10px 16px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-line; }
 #upload-note:empty { display: none; }
 #upload-note.error { color: var(--error); }
 .notice { margin: 12px auto 0; max-width: 760px; padding: 12px 16px; background: var(--notice); border-radius: 8px; }
@@ -44,10 +61,10 @@ header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; a
 #editor:empty { padding: 0; }
 @keyframes appear { from { visibility: hidden; } }
 .notice pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
-#app { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
+#app { display: grid; grid-template: auto 1fr / 260px minmax(0, 1fr); min-height: 100dvh; }
 header { grid-column: 1 / -1; }
 #menu { display: none; }
-#sidebar { position: sticky; top: 57px; height: calc(100dvh - 57px); overflow-y: auto; padding: 16px 12px; border-right: 1px solid var(--line); font-size: 15px; }
+#sidebar { position: sticky; top: var(--header, 59px); height: calc(100dvh - var(--header, 59px)); overflow-y: auto; padding: 16px 12px; border-right: 1px solid var(--line); font-size: 15px; }
 #search, #create { width: 100%; }
 #search { display: flex; justify-content: space-between; margin-bottom: 8px; color: var(--quiet); }
 #search kbd { font: inherit; font-size: 13px; }
@@ -106,14 +123,30 @@ mark { background: none; color: var(--accent); font-weight: 600; }
 button:disabled { opacity: 0.6; cursor: default; }
 @media (max-width: 760px) {
   #app { grid-template-columns: minmax(0, 1fr); }
+  header { gap: 10px; padding: 8px 12px; }
+  #menu, #more { height: 40px; }
   #menu { display: block; }
-  #sidebar { display: none; position: static; height: auto; max-height: 60dvh; border-right: 0; border-bottom: 1px solid var(--line); }
+  #save { display: none; }
+  #more { width: 40px; }
+  #more-menu #save-item { display: block; }
+  #more-menu button { padding-block: 11px; }
+  /* 두 줄로 고정한다. 자리가 없으면 접속한 사람 수가 셋째 줄로 밀려 숨는다. */
+  #about { flex-wrap: wrap; align-content: flex-start; gap: 0 8px; height: 42px; overflow: hidden; }
+  #title { flex-basis: 100%; min-width: 0; line-height: 22px; }
+  #status { flex: 0 1 auto; font-size: 13px; line-height: 20px; }
+  #people { display: none; }
+  #count { display: block; flex: none; color: var(--quiet); font-size: 13px; line-height: 20px; }
+  /* 본문을 내린 자리에서도 보이도록 위쪽 줄에 붙여 본문 위에 띄운다. */
+  #sidebar { display: none; position: fixed; inset: var(--header, 59px) 0 auto; z-index: 2; height: auto; max-height: calc((100dvh - var(--header, 59px)) * 0.8); overscroll-behavior: contain; border-right: 0; border-radius: 0 0 12px 12px; background: var(--page); }
   #app.menu-open #sidebar { display: block; }
+  /* 목록 밖을 눌러 닫을 때 본문의 링크나 체크 칸이 함께 눌리거나 커서가 놓이지 않게 가린다. */
+  #app.menu-open::after { content: ''; position: fixed; inset: 0; z-index: 1; background: rgb(0 0 0 / 0.35); }
+  #app.menu-open #content { user-select: none; }
 }
 /* 늦게 채워져도 본문이 밀리지 않게 한 줄을 비워 둔다. */
 #edited { max-width: 760px; min-height: 1.5em; margin: 16px auto 0; padding: 0 26px; color: var(--quiet); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 #editor { max-width: 760px; margin: 0 auto; padding: 12px 20px 30vh; }
-#insert { position: sticky; top: var(--header, 57px); z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; max-width: 760px; margin: 0 auto; padding: 8px 26px; background: var(--page); }
+#insert { position: sticky; top: var(--header, 59px); z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; max-width: 760px; margin: 0 auto; padding: 8px 26px; background: var(--page); }
 #insert button { padding: 4px 10px; font-size: 14px; }
 @media (pointer: coarse) { #insert button { min-height: 40px; } }
 .cm-editor { font-size: 16px; }

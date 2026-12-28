@@ -71,6 +71,12 @@ async function join(name: string, doc: string, prepare?: (page: Page) => Promise
   return page;
 }
 const editor = (page: Page) => page.getByLabel('문서 내용');
+const more = (page: Page) => page.getByRole('button', { name: '더보기' });
+/** 더보기 메뉴에서 고른다. */
+async function choose(page: Page, item: string) {
+  await more(page).click();
+  await page.getByRole('button', { name: item, exact: true }).click();
+}
 /** 보이는 글자를 눌러 그 줄 끝으로 간 다음 입력한다. */
 async function typeAfter(page: Page, visible: string, text: string) {
   await editor(page).getByText(visible).first().click();
@@ -197,13 +203,13 @@ test('문서를 삭제하면 쓰던 글까지 기록에 남기고, 함께 보던
   await editor(page).getByText('덧붙인 글').waitFor();
 
   const dialog = page.getByRole('dialog', { name: "'버릴 글' 문서를 삭제할까요?" });
-  await page.getByRole('button', { name: '삭제', exact: true }).click();
+  await choose(page, '삭제');
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.delete.png` });
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'hidden' });
   expect(github.read(path)).toBeDefined();
 
-  await page.getByRole('button', { name: '삭제', exact: true }).click();
+  await choose(page, '삭제');
   github.setDown(true);
   await dialog.getByRole('button', { name: '삭제하기' }).click();
   await eventually(async () => expect(await dialog.getByRole('alert').textContent()).not.toBe(''));
@@ -224,7 +230,10 @@ test('문서를 삭제하면 쓰던 글까지 기록에 남기고, 함께 보던
   expect(github.commits.at(-1)!.message).toBe(`${path} 삭제\n\n편집: 지안`);
   await list.getByRole('link', { name: '버릴 글' }).waitFor({ state: 'detached' });
   for (const each of [page, other]) await each.getByText('이 문서가 삭제됐습니다').waitFor();
+  await more(page).click();
+  await page.getByRole('button', { name: '이름 바꾸기', exact: true }).waitFor();
   expect(await page.getByRole('button', { name: '삭제', exact: true }).isVisible()).toBe(false);
+  await page.keyboard.press('Escape');
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.deleted.png` });
   const again = await page.request.delete(`${app.url}/api/docs`, { data: { path } });
   expect(again.status()).toBe(409);
@@ -474,7 +483,7 @@ test('콜아웃은 기호 없이 상자로, 속성은 한 줄로 접어 보여 �
 });
 
 const rename = async (page: Page, name: string, folder?: string) => {
-  await page.getByRole('button', { name: '이름 바꾸기', exact: true }).click();
+  await choose(page, '이름 바꾸기');
   await page.getByLabel('문서 이름').fill(name);
   if (folder !== undefined) await page.getByLabel('폴더', { exact: true }).fill(folder);
   await page.getByRole('button', { name: '바꾸기', exact: true }).click();
@@ -627,7 +636,7 @@ test('이름을 바꾸는 동안에도 여럿이 쓴 글과 외부 커밋이 남
   // 끊긴 사이에 이름이 또 바뀌고, 옛 이름으로 다른 문서가 생겨도 원래 문서로 돌아온다.
   offline = true;
   for (const ws of sockets) await ws.close();
-  await b.getByText('연결 중입니다').waitFor();
+  await b.getByText('연결 중.').waitFor();
   await rename(a, '채용 최종');
   await eventually(() => expect(github.read('인사/2026/채용 최종.md')).toBeDefined());
   github.push(to, () => '새로 만든 다른 문서');
@@ -713,11 +722,8 @@ test('단축키로 바로 저장하고, 저장을 기다리는 동안 창을 닫
   try {
     const page = await join('지안', path, undefined, slow.url);
     await page.getByText('저장됨').waitFor();
-    const place = async () => (await page.getByRole('button', { name: '삭제', exact: true }).boundingBox())!.x;
-    const before = await place();
     await typeAfter(page, '처음', ' 하나');
     await page.getByText('닫아도 자동 저장됩니다').waitFor();
-    expect(await place()).toBe(before); // 상태 글이 길어져도 버튼이 옮겨 가지 않는다.
     await page.keyboard.press('Control+s');
     await vi.waitFor(() => expect(github.read(path)).toBe('처음 하나'), { timeout: 3000, interval: 50 });
     await page.getByText('저장됨').waitFor();
@@ -736,6 +742,62 @@ test('단축키로 바로 저장하고, 저장을 기다리는 동안 창을 닫
   } finally {
     await slow.stop();
   }
+});
+
+test('사람이 들어오고 저장 글이 바뀌어도 단추는 제자리에 있고, 휴대폰에서는 위쪽 줄이 얇다', async () => {
+  const path = '제품/기획/자리.md';
+  github.push(path, () => '처음\n');
+  const page = await join('지안', path);
+  await page.getByText('저장됨').waitFor();
+  const boxes = async (...names: string[]) => [await page.locator('header').boundingBox(), ...(await Promise.all(names.map((name) => page.getByRole('button', { name, exact: true }).boundingBox())))];
+  const wide = await boxes('지금 저장', '더보기');
+  await page.setViewportSize({ width: 390, height: 664 });
+  const phone = await boxes('문서 목록', '더보기');
+  expect(phone[0]!.height).toBeLessThan(664 * 0.1);
+
+  const others = await Promise.all(['아주 긴 이름을 쓰는 사람', '민수', '도윤', '하나'].map((name) => join(name, path)));
+  await typeAfter(others[0]!, '처음', ' 덧붙임');
+  await editor(page).getByText('덧붙임').waitFor();
+  expect(await boxes('문서 목록', '더보기')).toEqual(phone);
+  await page.getByText('5명 접속').waitFor();
+  await more(page).click();
+  await eventually(async () => expect(await page.locator('#more-people').textContent()).toMatch(/지안.*사람|사람.*지안/));
+  expect((await page.locator('#more-people').textContent())!.split(', ')).toHaveLength(5);
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.more-phone.png` });
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect(await boxes('지금 저장', '더보기')).toEqual(wide);
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.header.png` });
+
+  // 창을 닫으면 숨은 메뉴가 아니라 더보기로 돌아온다.
+  await choose(page, '삭제');
+  await page.keyboard.press('Escape');
+  await page.locator('#more:focus').waitFor();
+});
+
+test('휴대폰에서 본문을 내린 채 목록을 열어도 화면 안에 보이고, 밖을 누르거나 Esc를 누르면 보던 자리 그대로 닫힌다', async () => {
+  const page = await join('지안', '안내/길잡이.md', (page) => page.setViewportSize({ width: 390, height: 664 }));
+  await editor(page).waitFor();
+  await page.evaluate('scrollTo(0, 1500)');
+  const list = page.getByRole('navigation', { name: '문서 목록' });
+  const menu = page.getByRole('button', { name: '문서 목록' });
+  await menu.click();
+  const [bar, box] = [(await page.locator('header').boundingBox())!, (await list.boundingBox())!];
+  expect(box.y).toBe(bar.y + bar.height);
+  expect(box.y + box.height).toBeLessThan(664);
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.list-phone.png` });
+
+  await page.mouse.click(200, 650);
+  await list.waitFor({ state: 'hidden' });
+  expect(await page.locator('.cm-content:focus').isVisible()).toBe(false); // 닫으려고 누른 것이 본문에 닿지 않는다.
+  await menu.click();
+  await list.getByRole('button', { name: '새 문서' }).click();
+  await page.keyboard.press('Escape'); // 창만 닫고 목록은 남긴다.
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  expect(await list.isVisible()).toBe(true);
+  await page.keyboard.press('Escape');
+  await list.waitFor({ state: 'hidden' });
+  expect(await page.evaluate('scrollY')).toBe(1500);
 });
 
 test('목록에서 Tab을 누르면 들여 쓰고 이어 친 글이 남으며, 목록 밖에서는 초점을 옮긴다', async () => {

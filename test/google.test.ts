@@ -182,7 +182,7 @@ test('관리자가 추가한 사람은 바로 들어오고, 빼면 열어 둔 �
   await list.getByRole('button', { name: 'hana@gmail.com 정말 빼기' }).click();
   await dialog.getByText('hana@gmail.com 계정을 뺐습니다').waitFor();
   expect(await list.getByText('hana@gmail.com').count()).toBe(0);
-  await page.getByText('연결 중입니다').waitFor();
+  await page.getByText('연결 중.').waitFor();
   await boss.locator('#people').getByText('하나').waitFor({ state: 'detached' });
   expect((await page.request.get(`${app.url}/api/docs`)).status()).toBe(401);
   expect(await mcp()).toBe(401);
