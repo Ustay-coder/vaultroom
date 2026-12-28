@@ -25,6 +25,7 @@ import { setupSearch } from './search.ts';
 import { showEdit } from './edited.ts';
 import { overlapMarks, showOverlaps } from './overlaps.ts';
 import { chosen, showUnsent } from './unsent.ts';
+import { setupImport } from './import.ts';
 import { linkSuggestions } from './wikilinks.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -37,7 +38,7 @@ async function start() {
   const res = await fetch('/api/session');
   if (res.status === 401) return showLogin(((await res.json()) as { login: string }).login);
   if (!res.ok) return void (document.body.textContent = await res.text());
-  const { name, admin, defaultDoc, folder } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string };
+  const { name, admin, defaultDoc, folder, importRepo } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string; importRepo: string | null };
   $('#app').hidden = false;
   setupHeader();
   $('#logout').onclick = async () => {
@@ -47,6 +48,8 @@ async function start() {
   setupDeleted(folder);
   setupAgents();
   if (admin) setupMembers();
+  if (importRepo !== null) setupImport(importRepo);
+  $('#first-create').onclick = () => $('#create').click();
   showOpening('문서를 불러오는 중입니다.');
   const slow = window.setTimeout(() => showOpening('문서를 불러오는 데 오래 걸리고 있습니다.', KEPT), SLOW_MS);
   const [docs, left] = await Promise.all([showDocs(folder), loadKept(name)]);
@@ -56,7 +59,7 @@ async function start() {
   if (asked === null && docs.has(defaultDoc) === false) {
     clearTimeout(slow);
     $('#opening').hidden = true;
-    $('#empty').hidden = false;
+    $(docs.isEmpty() ? '#first' : '#empty').hidden = false;
     for (const id of ['#more-menu', '#save']) $(id).hidden = true;
     showUnsent(left);
     return;

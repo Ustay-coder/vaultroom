@@ -57,6 +57,7 @@
         <div id="tree"></div>
         <button id="deleted" class="btn" data-variant="ghost" data-size="sm" type="button">지운 문서</button>
         <button id="agents" class="btn" data-variant="ghost" data-size="sm" type="button">에이전트 연결</button>
+        <button id="import" class="btn" data-variant="ghost" data-size="sm" type="button" hidden>옵시디언에서 가져오기</button>
         <button id="members" class="btn" data-variant="ghost" data-size="sm" type="button" hidden>구성원 관리</button>
         <button id="logout" class="btn" data-variant="ghost" data-size="sm" type="button">로그아웃</button>
       </nav>
@@ -75,6 +76,11 @@
         </section>
         <p id="upload-note" role="status"></p>
         <p id="empty" hidden>왼쪽 목록에서 문서를 고르거나 새 문서를 만드세요.</p>
+        <section id="first" aria-labelledby="first-title" hidden>
+          <h2 id="first-title">아직 문서가 없습니다</h2>
+          <button id="first-import" class="btn" data-size="lg" type="button" hidden>옵시디언에서 가져오기</button>
+          <button id="first-create" class="btn" data-variant="outline" data-size="lg" type="button">새 문서 만들기</button>
+        </section>
         <section id="outage" class="notice" role="status" hidden>
           <p></p>
           <small></small>
@@ -192,6 +198,27 @@
           <p id="members-note" role="status"></p>
         </section>
         <footer><button id="members-close" class="btn" data-variant="outline" type="button">닫기</button></footer>
+      </div>
+    </dialog>
+    <dialog id="import-dialog" class="dialog" aria-labelledby="import-title">
+      <div>
+        <header>
+          <h2 id="import-title">옵시디언에서 가져오기</h2>
+          <p>볼트의 문서와 첨부 파일을 복사합니다. 여기에 이미 있는 글은 덮어쓰지 않습니다.</p>
+        </header>
+        <section>
+          <ol>
+            <li>옵시디언에 Vaultroom 플러그인이 없으면 먼저 설치하고 켜세요. <a href="https://github.com/Ustay-coder/vaultroom#옵시디언-볼트-옮기기" target="_blank" rel="noreferrer">설치 방법</a></li>
+            <li>가져올 볼트를 옵시디언에서 여세요.</li>
+            <li>아래 단추를 누르고, 옵시디언에 나온 창에서 <strong>옮기기</strong>를 누르세요.</li>
+          </ol>
+          <p id="import-error" role="alert"></p>
+          <p id="import-note" role="status"></p>
+        </section>
+        <footer>
+          <button id="import-close" class="btn" data-variant="outline" type="button">닫기</button>
+          <button id="import-open" class="btn" type="button">옵시디언 열기</button>
+        </footer>
       </div>
     </dialog>
     <dialog id="search-dialog" class="command-dialog" aria-label="문서 검색">
