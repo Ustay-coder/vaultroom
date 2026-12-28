@@ -3,7 +3,7 @@
   --quiet: light-dark(#667085, #9a9a94);
   --line: light-dark(#e3e3de, #3a3a37);
   --page: light-dark(#ffffff, #1e1e1c);
-  --accent: light-dark(#4f46b8, #a9a2ff);
+  --brand: light-dark(#4f46b8, #a9a2ff);
   --notice: light-dark(#fff6dd, #3d3520);
   --hover: light-dark(#f1f1ee, #2b2b29);
   --error: light-dark(#b42318, #ff9b90);
@@ -12,23 +12,26 @@
   color: var(--ink);
   background: var(--page);
 }
-* { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
-button, input { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--page); padding: 6px 12px; }
-button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Basecoat 부품(.btn, .input, .dialog)이 덮을 수 있게 태그에 거는 규칙은 아래층에 둔다. */
+@layer base {
+  * { box-sizing: border-box; }
+  button, input { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--page); padding: 6px 12px; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+}
 #login { max-width: 320px; margin: 18vh auto 0; padding: 0 16px; display: grid; gap: 16px; }
 #login h1 { margin: 0; font-size: 24px; }
 #login label { display: grid; gap: 6px; }
 #key-login { display: grid; gap: 16px; }
-#login button, .button { background: var(--accent); color: var(--page); border-color: transparent; }
+#login button, .button { background: var(--brand); color: var(--page); border-color: transparent; }
 .button { display: block; padding: 10px 12px; border-radius: 6px; text-align: center; text-decoration: none; }
 #deleted, #agents, #members, #logout { display: block; padding: 4px 8px; border: 0; color: var(--quiet); font-size: 13px; }
 #deleted { margin-top: 20px; }
 /* 접속한 사람이나 저장 글이 바뀌어도 단추가 움직이지 않게, 늘어나고 줄어드는 것은 모두 #about 안에 둔다. */
-header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
-header > button { flex: none; }
+#app > header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
+#app > header > button { flex: none; }
 #about { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
 #title { flex: 1 10 auto; display: flex; min-width: 8em; white-space: pre; }
 #title span { overflow: hidden; text-overflow: ellipsis; }
@@ -39,15 +42,12 @@ header > button { flex: none; }
 #people li { max-width: 100%; height: 26px; padding: 0 8px; overflow: hidden; border-radius: 6px; border: 2px solid var(--color); text-overflow: ellipsis; white-space: nowrap; }
 #status { flex: none; overflow: hidden; color: var(--quiet); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 #count { display: none; }
-#more { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; }
-#more svg { width: 20px; fill: currentColor; }
-#more-menu { position: fixed; inset: calc(var(--header, 59px) + 4px) 12px auto auto; min-width: 180px; max-width: min(300px, calc(100vw - 24px)); margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: inherit; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); }
-#more-menu button { display: block; width: 100%; padding: 9px 12px; border: 0; text-align: left; }
-#more-menu button:hover { background: var(--hover); }
-#more-menu #save-item { display: none; }
-#more-menu #delete { color: var(--error); }
-#more-people { margin: 0 0 4px; padding: 6px 12px 8px; border-bottom: 1px solid var(--line); color: var(--quiet); font-size: 13px; overflow-wrap: anywhere; }
+/* 창 너비가 바뀔 때 크기까지 서서히 변하지 않게 색만 움직인다. */
+#more { width: 38px; height: 38px; transition-property: color, background-color, border-color, box-shadow; }
+#more-menu > [data-popover] { min-width: 180px; max-width: min(300px, calc(100vw - 24px)); }
+#more-people { margin: 0 0 4px; padding: 4px 6px 8px; border-bottom: 1px solid var(--line); color: var(--quiet); font-size: 13px; overflow-wrap: anywhere; }
 #more-people:empty { display: none; }
+#save-item { display: none; }
 #upload-note { position: fixed; bottom: 24px; left: 50%; z-index: 4; max-width: calc(100vw - 32px); margin: 0; padding: 10px 16px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-line; }
 #upload-note:empty { display: none; }
 #upload-note.error { color: var(--error); }
@@ -81,7 +81,7 @@ header > button { flex: none; }
 .cm-editor .vr-overlap { background: color-mix(in srgb, var(--tone) 12%, var(--page)); box-shadow: inset 3px 0 var(--tone); }
 .vr-overlap[data-who]::after { content: attr(data-who); float: right; margin-left: 12px; color: var(--tone); font-size: 12px; font-weight: 700; }
 #app { display: grid; grid-template: auto 1fr / 260px minmax(0, 1fr); min-height: 100dvh; }
-header { grid-column: 1 / -1; }
+#app > header { grid-column: 1 / -1; }
 #menu { display: none; }
 #sidebar { position: sticky; top: var(--header, 59px); height: calc(100dvh - var(--header, 59px)); overflow-y: auto; padding: 16px 12px; border-right: 1px solid var(--line); font-size: 15px; }
 #search, #create { width: 100%; }
@@ -102,19 +102,19 @@ header { grid-column: 1 / -1; }
 .rename-folder:focus-visible, #tree details:has(> summary:hover, > summary:focus-visible) + .rename-folder, .rename-folder:hover { opacity: 1; }
 @media (hover: none) { .rename-folder { opacity: 1; } }
 #tree a:hover, #tree summary:hover { background: var(--hover); }
-#tree a[aria-current] { background: var(--hover); color: var(--accent); font-weight: 600; }
+#tree a[aria-current] { background: var(--hover); color: var(--brand); font-weight: 600; }
 #empty { margin: 20vh auto; padding: 0 20px; text-align: center; color: var(--quiet); }
-dialog { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: inherit; }
-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
-dialog form { display: grid; gap: 14px; }
-dialog h2 { margin: 0; font-size: 20px; }
-dialog label { display: grid; gap: 6px; }
-dialog p { margin: 0; font-size: 14px; color: var(--quiet); }
+dialog:not(.dialog) { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: inherit; }
+dialog:not(.dialog)::backdrop { background: rgb(0 0 0 / 0.35); }
+dialog:not(.dialog) form { display: grid; gap: 14px; }
+dialog:not(.dialog) h2 { margin: 0; font-size: 20px; }
+dialog:not(.dialog) label { display: grid; gap: 6px; }
+dialog:not(.dialog) p { margin: 0; font-size: 14px; color: var(--quiet); }
+#name-dialog section { display: grid; gap: 14px; }
 #folder-note { display: grid; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--notice); font-size: 14px; overflow-wrap: anywhere; }
-#folder-note p { color: inherit; word-break: keep-all; }
+#folder-note p { color: inherit; }
 #folder-note div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#folder-note button { max-width: 100%; padding: 4px 10px; }
-@media (pointer: coarse) { #folder-note button { min-height: 40px; } }
+#folder-note .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #name-error, #delete-error, #login-error { color: var(--error); }
 #deleted-dialog, #agents-dialog, #members-dialog { width: min(640px, calc(100vw - 32px)); }
 #deleted-dialog[open], #agents-dialog[open], #members-dialog[open] { display: grid; gap: 16px; }
@@ -150,20 +150,18 @@ dialog p { margin: 0; font-size: 14px; color: var(--quiet); }
 #search-results a:hover, #search-results a:focus { background: var(--hover); }
 #search-results a:focus-visible { outline-offset: -2px; }
 #search-results small, #search-results span { color: var(--quiet); font-size: 14px; }
-mark { background: none; color: var(--accent); font-weight: 600; }
+mark { background: none; color: var(--brand); font-weight: 600; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
-#name-submit { background: var(--accent); color: var(--page); border-color: transparent; }
 #delete-submit { background: var(--error); color: var(--page); border-color: transparent; }
 button:disabled { opacity: 0.6; cursor: default; }
 @media (max-width: 760px) {
   #app { grid-template-columns: minmax(0, 1fr); }
-  header { gap: 10px; padding: 8px 12px; }
+  #app > header { gap: 10px; padding: 8px 12px; }
   #menu, #more { height: 40px; }
   #menu { display: block; }
   #save { display: none; }
   #more { width: 40px; }
-  #more-menu #save-item { display: block; }
-  #more-menu button { padding-block: 11px; }
+  #save-item { display: flex; }
   /* 두 줄로 고정한다. 자리가 없으면 접속한 사람 수가 셋째 줄로 밀려 숨는다. */
   #about { flex-wrap: wrap; align-content: flex-start; gap: 0 8px; height: 42px; overflow: hidden; }
   #title { flex-basis: 100%; min-width: 0; line-height: 22px; }
@@ -188,17 +186,17 @@ button:disabled { opacity: 0.6; cursor: default; }
 .cm-editor .cm-scroller { font-family: inherit; line-height: 1.75; }
 .cm-editor .cm-content { caret-color: var(--ink); }
 .cm-editor .cm-cursor { border-left-color: var(--ink); }
-.vr-link { color: var(--accent); cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.vr-link { color: var(--brand); cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 .vr-missing { color: var(--quiet); text-decoration-style: dashed; }
 .cm-editor .cm-tooltip.vr-suggestions.cm-tooltip-autocomplete { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: var(--ink); box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); }
 .cm-editor .cm-tooltip.vr-suggestions.cm-tooltip-autocomplete > ul { width: min(380px, calc(100vw - 32px)); max-width: none; max-height: 260px; padding: 4px; font-family: inherit; font-size: 15px; }
 .cm-editor .cm-tooltip.vr-suggestions.cm-tooltip-autocomplete > ul > li { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: 6px; line-height: 1.4; }
-.cm-editor .cm-tooltip.vr-suggestions.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--hover); color: var(--accent); }
+.cm-editor .cm-tooltip.vr-suggestions.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--hover); color: var(--brand); }
 .cm-editor .vr-suggestions .cm-completionLabel { overflow: hidden; text-overflow: ellipsis; }
 .cm-editor .vr-suggestions .cm-completionDetail { flex: 0 1 auto; min-width: 3em; margin: 0 0 0 auto; overflow: hidden; color: var(--quiet); font-size: 13px; font-style: normal; text-overflow: ellipsis; }
 @media (pointer: coarse) { .cm-editor .cm-tooltip.vr-suggestions.cm-tooltip-autocomplete > ul > li { padding-block: 11px; } }
 .vr-image { max-width: 100%; height: auto; border-radius: 6px; vertical-align: bottom; }
-.vr-check { width: 16px; height: 16px; vertical-align: -2px; accent-color: var(--accent); }
+.vr-check { width: 16px; height: 16px; vertical-align: -2px; accent-color: var(--brand); }
 .vr-quote { border-left: 3px solid var(--line); color: var(--quiet); }
 .cm-editor .vr-quote, .cm-editor .vr-callout { padding-left: 14px; padding-right: 14px; }
 .vr-callout { --tone: light-dark(#1d5fbf, #8ab8ff); border-left: 3px solid var(--tone); }
@@ -227,7 +225,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .vr-cell::after { content: attr(data-value); visibility: hidden; white-space: pre-wrap; }
 .vr-cell::after, .vr-cell textarea { grid-area: 1 / 1; min-width: 0; }
 .vr-cell textarea { width: 100%; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; line-height: inherit; text-align: inherit; word-break: inherit; overflow: hidden; resize: none; }
-.vr-table :is(th, td):has(textarea) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vr-table :is(th, td):has(textarea) { outline: 2px solid var(--brand); outline-offset: -2px; }
 .vr-table-tools { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
 .vr-table-tools button { padding: 4px 10px; color: var(--quiet); font-size: 14px; }
 @media (pointer: coarse) { .vr-table-tools button { min-height: 40px; } }

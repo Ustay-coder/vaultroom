@@ -196,7 +196,7 @@ export function livePreview(actions: LinkActions): Extension {
         { tag: tags.emphasis, fontStyle: 'italic' },
         { tag: tags.strikethrough, textDecoration: 'line-through' },
         { tag: tags.monospace, fontFamily: 'ui-monospace, monospace', fontSize: '0.92em' },
-        { tag: [tags.link, tags.url], color: 'var(--accent)' },
+        { tag: [tags.link, tags.url], color: 'var(--brand)' },
         { tag: tags.processingInstruction, color: 'var(--quiet)' },
       ]),
     ),

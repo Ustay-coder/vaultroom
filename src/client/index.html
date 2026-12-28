@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>Vaultroom</title>
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./basecoat.css" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -29,14 +30,18 @@
           <span id="count"></span>
         </div>
         <button id="save" type="button">지금 저장</button>
-        <button id="more" type="button" aria-label="더보기" title="더보기" popovertarget="more-menu">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" /></svg>
-        </button>
-        <div id="more-menu" popover>
-          <p id="more-people"></p>
-          <button id="save-item" type="button">지금 저장</button>
-          <button id="rename" type="button">이름 바꾸기</button>
-          <button id="delete" type="button" hidden>삭제</button>
+        <div id="more-menu" class="dropdown-menu">
+          <button id="more" class="btn" data-variant="outline" data-size="icon" type="button" aria-label="더보기" title="더보기" aria-haspopup="menu" aria-controls="more-items" aria-expanded="false">
+            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" /></svg>
+          </button>
+          <div data-popover data-align="end" aria-hidden="true">
+            <p id="more-people"></p>
+            <div id="more-items" role="menu" aria-labelledby="more">
+              <div id="save-item" role="menuitem">지금 저장</div>
+              <div id="rename" role="menuitem">이름 바꾸기</div>
+              <div id="delete" role="menuitem" data-variant="destructive" hidden>삭제</div>
+            </div>
+          </div>
         </div>
       </header>
       <nav id="sidebar" aria-label="문서 목록">
@@ -83,19 +88,29 @@
         <main id="editor"></main>
       </div>
     </div>
-    <dialog id="name-dialog" aria-labelledby="name-title">
+    <dialog id="name-dialog" class="dialog" aria-labelledby="name-title" aria-describedby="name-help">
       <form method="dialog">
-        <h2 id="name-title"></h2>
-        <label><span id="name-label"></span> <input name="name" autocomplete="off" maxlength="120" /></label>
-        <label><span id="folder-label"></span> <input name="folder" autocomplete="off" list="folders" placeholder="비워 두면 맨 위에 둡니다" /></label>
-        <datalist id="folders"></datalist>
-        <div id="folder-note" role="status"></div>
-        <p id="name-help"></p>
-        <p id="name-error" role="alert"></p>
-        <div class="actions">
-          <button type="button" value="cancel">취소</button>
-          <button id="name-submit"></button>
-        </div>
+        <header>
+          <h2 id="name-title"></h2>
+          <p id="name-help"></p>
+        </header>
+        <section>
+          <div class="field">
+            <label id="name-label" for="name-input"></label>
+            <input id="name-input" class="input" name="name" autocomplete="off" maxlength="120" />
+          </div>
+          <div class="field">
+            <label id="folder-label" for="folder-input"></label>
+            <input id="folder-input" class="input" name="folder" autocomplete="off" list="folders" placeholder="비워 두면 맨 위에 둡니다" />
+          </div>
+          <datalist id="folders"></datalist>
+          <div id="folder-note" role="status"></div>
+          <p id="name-error" role="alert"></p>
+        </section>
+        <footer>
+          <button class="btn" data-variant="outline" type="button" value="cancel">취소</button>
+          <button id="name-submit" class="btn"></button>
+        </footer>
       </form>
     </dialog>
     <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-help">

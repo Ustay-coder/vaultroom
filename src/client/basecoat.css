@@ -1,0 +1,46 @@
+/* Basecoat(shadcn/ui 모양)에서 쓰는 부품만 가져온다. Tailwind의 초기화(preflight)는 본문 편집기의 모양까지 바꾸므로 넣지 않는다. */
+@layer theme, base, components;
+@import 'tailwindcss/theme' layer(theme);
+@import 'basecoat-css/base/base.css';
+@import 'basecoat-css/components/button.css';
+@import 'basecoat-css/components/dialog.css';
+@import 'basecoat-css/components/dropdown-menu.css';
+@import 'basecoat-css/components/field.css';
+@import 'basecoat-css/components/input.css';
+@import 'basecoat-css/components/label.css';
+@import 'basecoat-css/components/popover.css';
+@import 'basecoat-css/styles/nova';
+
+/* Basecoat는 html.dark로 어두운 화면을 켜지만 여기서는 기기 설정을 따른다. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+:root {
+  --background: var(--page);
+  --foreground: var(--ink);
+  --popover: light-dark(#ffffff, #262624);
+  --popover-foreground: var(--ink);
+  --primary: light-dark(#1f2328, #e6e6e3);
+  --primary-foreground: var(--page);
+  --muted: var(--hover);
+  --muted-foreground: var(--quiet);
+  --accent: light-dark(#f1f1ee, #3a3a37);
+  --accent-foreground: var(--ink);
+  --destructive: var(--error);
+  --border: var(--line);
+  --input: light-dark(#d5d5cf, #4a4a46);
+  --ring: light-dark(#a1a1a1, #8a8a84);
+}
+
+/* 문서 목록의 위치를 맞추는 코드가 바로 움직이는 스크롤을 전제로 한다. */
+html { scroll-behavior: auto; }
+body { overscroll-behavior: auto; }
+
+@layer base {
+  .dialog { border: 0; }
+  .dialog :is(h2, p) { margin: 0; word-break: keep-all; }
+}
+
+/* 손가락으로 누르는 화면에서는 단추와 칸을 키운다. */
+@media (pointer: coarse) {
+  .dialog :is(.btn, .input), .dropdown-menu [role='menuitem'] { min-height: 40px; }
+}
