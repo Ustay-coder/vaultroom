@@ -1,10 +1,10 @@
 # Vaultroom
 
-Vaultroom is an open-source, self-hosted space where several people edit an Obsidian vault together in the browser. The notes stay as plain Markdown files in your own GitHub repository. This repository also contains the Obsidian plugin that copies your vault to your Vaultroom site. See [Obsidian plugin (English)](#obsidian-plugin-english) for what the plugin does, what it sends, and what you need. The rest of this page is in Korean.
+Vaultroom is an open-source, self-hosted space where several people edit an Obsidian vault together in the browser. The notes stay as plain Markdown files in Git format, and you can take everything out at any time with `git clone` or as a ZIP. Vaultroom stores them itself, or in your own GitHub repository if you prefer. This repository also contains the Obsidian plugin that copies your vault to your Vaultroom site. See [Obsidian plugin (English)](#obsidian-plugin-english) for what the plugin does, what it sends, and what you need. The rest of this page is in Korean.
 
-옵시디언 볼트를 GitHub 저장소에 그대로 두고, 여러 명이 브라우저에서 함께 편집하는 오픈소스 문서 공간입니다.
+옵시디언 볼트를 여러 명이 브라우저에서 함께 편집하는 오픈소스 문서 공간입니다.
 
-문서 원본은 마크다운 파일입니다. 웹에서 고친 내용은 커밋되고, 옵시디언이나 AI 에이전트가 저장소에 올린 커밋은 열려 있는 편집 화면에 합쳐집니다.
+문서 원본은 마크다운 파일이고, 고친 기록은 Git 커밋으로 남습니다. 언제든 `git clone`이나 ZIP으로 전부 꺼낼 수 있습니다. 문서는 Vaultroom에 직접 두거나 내 GitHub 저장소에 둡니다.
 
 > 아직 시제품입니다. 사용자별 권한이 없습니다. 중요한 문서에는 쓰지 마세요.
 
@@ -36,16 +36,37 @@ Vaultroom is an open-source, self-hosted space where several people edit an Obsi
 
 ## 실행하기
 
-Node.js 22.6 이상과 문서용 GitHub 저장소가 필요합니다. 문서 저장소는 이 코드 저장소와 따로 만들고, 조직 문서라면 비공개로 두세요. 막 만든 빈 저장소여도 됩니다. 처음 들어갈 때 숨김 파일 `.vaultroom`을 커밋해 브랜치를 만듭니다.
+Node.js 22.6 이상이 필요합니다. GitHub 계정은 없어도 됩니다.
 
-1. 문서 저장소 하나에만 접근하는 [세분화된 액세스 토큰](https://github.com/settings/personal-access-tokens/new)을 만듭니다. 권한은 Contents 읽기와 쓰기만 켭니다.
-2. `.dev.vars.example`을 `.dev.vars`로 복사하고 값을 채웁니다.
-3. 아래 명령을 실행하고 `http://localhost:8787/?doc=문서.md`를 엽니다.
+1. `.dev.vars.example`을 `.dev.vars`로 복사하고 `ACCESS_KEY`를 정합니다.
+2. 아래 명령을 실행하고 `http://localhost:8787`을 엽니다.
 
 ```bash
 npm install
 npm run dev
 ```
+
+## 문서를 두는 곳
+
+| | Vaultroom에 직접 (기본) | GitHub 저장소 |
+| --- | --- | --- |
+| 준비 | 없음 | `GITHUB_TOKEN`과 `GITHUB_REPO` |
+| 원본이 있는 곳 | 내 Cloudflare 계정의 Durable Object | 내 GitHub 저장소 |
+| 꺼내기 | **설정**의 **문서 꺼내기**에서 `git clone`이나 ZIP | GitHub에서 바로 |
+| 밖에서 고친 글 합치기 | 아직 안 됨 | 옵시디언이나 Git에서 push하면 합침 |
+
+GitHub에 두려면 문서용 저장소를 이 코드 저장소와 따로 만듭니다. 조직 문서라면 비공개로 두세요. 막 만든 빈 저장소여도 됩니다. 처음 들어갈 때 숨김 파일 `.vaultroom`을 커밋해 브랜치를 만듭니다. 그 저장소 하나에만 접근하는 [세분화된 액세스 토큰](https://github.com/settings/personal-access-tokens/new)을 Contents 읽기와 쓰기 권한으로 만들어 `GITHUB_TOKEN`에 넣고, `GITHUB_REPO`에 `소유자/저장소`를 적습니다.
+
+쓰던 사이트에서 두는 곳을 바꾸면 문서, 구성원, 에이전트 토큰이 빈 사이트로 보입니다. 저절로 옮겨 주지 않으며, 설정을 되돌리면 다시 나옵니다.
+
+## 문서 꺼내기
+
+문서를 Vaultroom에 직접 두면 관리자의 **설정**에 **문서 꺼내기**가 나옵니다. 접속 키로 들어왔으면 모두에게 보입니다.
+
+- **ZIP 받기**는 지금 있는 모든 파일을 줍니다. 풀면 옵시디언에서 바로 열 수 있습니다.
+- **git 명령 만들기**는 `git clone` 명령을 줍니다. 고친 기록과 지운 글까지 들어 있는 평범한 Git 저장소를 받으므로, 다른 Git 서비스에 그대로 올릴 수 있습니다. 명령에 든 열쇠는 24시간 뒤 끝납니다. 그 안에는 받은 폴더에서 `git pull`로 새 글을 이어 받습니다.
+
+`VAULT_FOLDER`로 한 폴더만 보여 주고 있어도 전체가 나옵니다. 문서와 함께 구성원 목록이나 에이전트 토큰이 나오지는 않습니다.
 
 ## 한 폴더만 보여 주기
 
@@ -103,11 +124,11 @@ npm run dev
 Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지만, 하루 한도를 넘으면 한국 시간 오전 9시(UTC 0시)까지 접속이 안 될 수 있습니다. 여러 명이 매일 쓴다면 월 5달러부터인 [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/)를 권합니다.
 
 1. `npx wrangler login`으로 Cloudflare에 로그인합니다.
-2. `cp .prod.vars.example .prod.vars`로 배포용 설정을 만들고 채웁니다. GitHub 토큰은 문서 저장소 하나에 Contents 읽기와 쓰기 권한만 준 것을 새로 만드세요.
+2. `cp .prod.vars.example .prod.vars`로 배포용 설정을 만들고 채웁니다. 문서를 GitHub에 두려면 토큰을 로컬용과 따로 새로 만드세요.
 3. `npm run deploy`를 실행합니다. 끝나면 `https://vaultroom.계정이름.workers.dev` 꼴의 주소가 나옵니다.
 4. 구글 클라이언트의 승인된 리디렉션 URI에 `그 주소/api/auth/callback`을 추가합니다.
 
-설정을 바꾸거나 새 버전을 받으면 `npm run deploy`를 다시 실행합니다. 내리려면 `npx wrangler delete`를 실행합니다. 이때 Cloudflare에 있던 편집 상태, 에이전트 토큰, 추가한 구성원은 지워지고, GitHub의 문서는 그대로 남습니다.
+설정을 바꾸거나 새 버전을 받으면 `npm run deploy`를 다시 실행합니다. 내리려면 `npx wrangler delete`를 실행합니다. 이때 Cloudflare에 있던 편집 상태, 에이전트 토큰, 추가한 구성원은 지워집니다. **문서를 Vaultroom에 직접 두었으면 문서도 함께 지워지니 먼저 [문서 꺼내기](#문서-꺼내기)로 받아 두세요.** GitHub에 둔 문서는 그대로 남습니다.
 
 ## 옵시디언 볼트 옮기기
 
@@ -119,7 +140,7 @@ Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지�
 
 - 도중에 멈추면 다시 옮길 때 남은 파일만 보냅니다. 다 보내기 전에는 웹에 아무것도 나오지 않습니다.
 - 다시 옮기면 옵시디언에서 바뀐 파일만 넣습니다. 웹에서도 고친 글은 덮어쓰지 않고 `이름 (옵시디언).md`로 따로 넣습니다. 웹에서 지웠거나 이름을 바꾼 글은 넣지 않습니다.
-- 저절로 동기화하지는 않습니다. 옮긴 뒤에는 Vaultroom에서 쓰거나, 볼트를 GitHub 저장소와 Git으로 동기화하세요.
+- 저절로 동기화하지는 않습니다. 옮긴 뒤에는 Vaultroom에서 쓰세요. 문서를 GitHub에 두는 사이트면 볼트를 그 저장소와 Git으로 동기화해도 됩니다.
 - 숨김 폴더(`.obsidian` 등)와 90MB가 넘는 파일은 옮기지 않습니다. 1MB가 넘거나 UTF-8이 아닌 문서는 옮기지만 웹에서 열 수 없습니다.
 - 플러그인은 연결한 Vaultroom에만 파일을 보냅니다. 연결 권한은 24시간 뒤 끝나고 디스크에 저장하지 않습니다.
 
@@ -130,7 +151,7 @@ The plugin copies your vault to a [Vaultroom](https://github.com/Ustay-coder/vau
 To use it, open your Vaultroom site, choose **설정** (Settings), then **옵시디언에서 가져오기** (Import from Obsidian), and confirm in the window that opens in Obsidian.
 
 - **Account:** you need access to a Vaultroom site. If the site uses Google sign-in, you must be an administrator of it.
-- **Network use:** after you press **옮기기** (Move), the plugin sends your notes and attachments to the Vaultroom site shown in that window, which stores them in the site's GitHub repository. It contacts no other service and collects no telemetry.
+- **Network use:** after you press **옮기기** (Move), the plugin sends your notes and attachments to the Vaultroom site shown in that window, which stores them itself or in the site's GitHub repository. It contacts no other service and collects no telemetry.
 - **Files:** the plugin never changes your notes. It skips hidden folders, except that it reads `.git/config` in the vault to warn you if the vault already syncs with GitHub. It stores a random vault ID and the last site address in its own settings.
 
 ### 이미 GitHub와 동기화하는 볼트
@@ -155,10 +176,14 @@ push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문�
 | `src/worker/store.ts` | 문서 원본을 두는 곳의 공통 규격입니다. 어느 저장소를 쓸지는 `site.ts`에서 정합니다. |
 | `src/worker/github.ts` | GitHub에서 문서 하나를 읽고 저장합니다. |
 | `src/worker/repo.ts` | GitHub에서 파일 목록을 읽고, 이동과 링크 수정을 커밋 하나로 올립니다. 지운 문서를 기록에서 찾아 되살립니다. |
+| `src/worker/commits.ts` | 이름 바꾸기, 삭제, 되살리기를 커밋으로 만듭니다. 두 저장 방식이 함께 씁니다. |
+| `src/worker/own.ts` | 문서를 Vaultroom에 직접 둘 때 읽고 저장합니다. |
+| `src/worker/gitstore.ts`, `objects.ts` | 문서와 기록을 Git 형식으로 보관하는 Durable Object입니다. |
+| `src/worker/export.ts` | `git clone`과 ZIP으로 꺼내는 요청에 답합니다. |
 | `src/worker/mcp.ts` | 에이전트가 쓰는 MCP 서버입니다. 사람과 같은 편집 서버를 거쳐 문서를 고칩니다. |
 | `src/worker/search.ts` | 문서 내용을 Durable Object의 SQLite에 두고 검색합니다. 바뀐 문서만 다시 읽습니다. |
 | `src/plugin/` | 옵시디언 플러그인입니다. 볼트를 읽어 Git 묶음으로 나눠 보냅니다. |
-| `src/worker/import.ts` | 옵시디언 플러그인이 보낸 볼트를 받아 GitHub에 넘깁니다. 플러그인은 임시 브랜치에만 쓸 수 있습니다. |
+| `src/worker/import.ts` | 옵시디언 플러그인이 보낸 볼트를 받아 저장소에 넘깁니다. 플러그인은 임시 브랜치에만 쓸 수 있습니다. |
 | `src/worker/google.ts` | 구글 계정 로그인을 처리합니다. |
 | `src/worker/members.ts` | 들어올 수 있는 사람을 정합니다. 요청마다 확인합니다. |
 | `src/shared/links.ts` | 링크가 가리키는 파일을 찾고, 이름이 바뀌면 링크를 고칩니다. |
@@ -169,6 +194,8 @@ push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문�
 
 ## 알아 둘 제한
 
+- 문서를 Vaultroom에 직접 두면 저장할 때마다 그 문서의 압축본이 하나씩 쌓입니다. Cloudflare의 한도는 무료 요금제가 1GB, 유료가 10GB입니다. 아직 자동 백업이 없으니 중요한 문서는 가끔 꺼내 두세요.
+- ZIP 하나에는 파일 65,535개, 4GB까지 담습니다. 넘으면 `git clone`을 쓰세요. 일부 기록만 받는 `--depth`는 쓸 수 없습니다.
 - 접속 키로 들어온 사람의 이름은 각자 입력한 값이라 신원을 보장하지 않습니다. 여럿이 쓸 때는 구글 로그인을 켜세요.
 - 들어온 사람은 보여 주는 폴더의 모든 문서를 보고 고칠 수 있습니다. 사람마다 권한을 나눌 수 없습니다.
 - 이름을 바꿀 때 마크다운 문서의 링크만 고칩니다. 캔버스와 Dataview 질의에 적은 경로는 직접 고쳐야 합니다.

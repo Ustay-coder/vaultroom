@@ -12,6 +12,9 @@ const TOKEN_MS = 24 * 60 * 60_000;
 /** Cloudflare가 요청 하나에 받는 크기. */
 const MAX_PACK_BYTES = 100_000_000;
 
+/** token은 볼트를 옮길 때, export는 문서를 git clone으로 꺼낼 때 쓴다. */
+type Kind = 'code' | 'token' | 'export';
+
 /** 옮기는 사람. */
 export interface Importer {
   name: string;
@@ -34,7 +37,7 @@ export function readManifest(text: string): { vault: string; files: Manifest } |
 /** 볼트마다 따로 맡겨, 두 볼트를 함께 옮겨도 섞이지 않게 한다. */
 export const stagingBranch = (vault: string) => `vaultroom-import-${vault}`;
 
-/** 연결 코드와 이전 전용 토큰, 지난번에 옮긴 내용. */
+/** 연결 코드와 이전 전용 토큰, 꺼내기용 열쇠, 지난번에 옮긴 내용. */
 export class ImportStore {
   constructor(private readonly sql: SqlStorage) {
     sql.exec('CREATE TABLE IF NOT EXISTS import_keys (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, email TEXT, expires INTEGER NOT NULL)');
@@ -57,6 +60,14 @@ export class ImportStore {
     return this.#find('token', await tokenHash(token));
   }
 
+  addExportKey(by: Importer): Promise<string> {
+    return this.#add('export', by, TOKEN_MS);
+  }
+
+  async findExporter(key: string): Promise<Importer | null> {
+    return this.#find('export', await tokenHash(key));
+  }
+
   before(vault: string): Map<string, string> {
     return new Map(this.sql.exec<{ path: string; sha: string }>('SELECT path, sha FROM imported WHERE vault = ?', vault).toArray().map(({ path, sha }) => [path, sha]));
   }
@@ -66,11 +77,11 @@ export class ImportStore {
     for (const [path, sha] of files) if (before.get(path) !== sha) this.sql.exec('INSERT OR REPLACE INTO imported (vault, path, sha) VALUES (?, ?, ?)', vault, path, sha);
   }
 
-  #find(kind: 'code' | 'token', hash: string): Importer | null {
+  #find(kind: Kind, hash: string): Importer | null {
     return this.sql.exec<{ name: string; email: string | null }>('SELECT name, email FROM import_keys WHERE hash = ? AND kind = ? AND expires > ?', hash, kind, Date.now()).toArray()[0] ?? null;
   }
 
-  async #add(kind: 'code' | 'token', { name, email }: Importer, lifetime: number): Promise<string> {
+  async #add(kind: Kind, { name, email }: Importer, lifetime: number): Promise<string> {
     const key = randomToken();
     this.sql.exec('DELETE FROM import_keys WHERE expires <= ?', Date.now());
     this.sql.exec('INSERT INTO import_keys (hash, kind, name, email, expires) VALUES (?, ?, ?, ?, ?)', await tokenHash(key), kind, name, email, Date.now() + lifetime);

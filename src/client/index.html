@@ -152,6 +152,7 @@
           <button id="agents" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13v1M15 13v1" /></svg>에이전트 연결</button>
           <button id="members" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-4 3-6 6.5-6s5.9 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3.2 2.7 3.5 5.5" /></svg>구성원 관리</button>
           <button id="import" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>옵시디언에서 가져오기</button>
+          <button id="export" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 20h16" /></svg>문서 꺼내기</button>
           <button id="deleted" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>지운 문서</button>
           <button id="logout" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></svg>로그아웃</button>
         </nav>
@@ -200,13 +201,25 @@
           <p id="import-note" role="status"></p>
           <button id="import-open" class="btn" type="button">옵시디언 열기</button>
         </section>
+        <section id="export-panel" class="panel" aria-labelledby="export-title" hidden>
+          <h2 id="export-title" tabindex="-1">문서 꺼내기</h2>
+          <p>모든 문서와 첨부 파일을 언제든 통째로 가지고 나갈 수 있습니다. 꺼내도 여기 있는 글은 그대로 남습니다.</p>
+          <h3>지금 파일만</h3>
+          <p>받은 ZIP을 풀면 옵시디언에서 바로 열 수 있는 폴더가 됩니다.</p>
+          <a id="export-zip" class="btn" href="/api/export.zip">ZIP 받기</a>
+          <h3>고친 기록까지</h3>
+          <p>Git 저장소로 받습니다. 누가 언제 고쳤는지와 지운 글까지 들어 있고, 다른 Git 서비스에 그대로 올릴 수 있습니다.</p>
+          <button id="export-key" class="btn" data-variant="outline" type="button">git 명령 만들기</button>
+          <p id="export-error" role="alert"></p>
+          <div id="export-command"></div>
+        </section>
         <section id="deleted-panel" class="panel" aria-labelledby="deleted-title" hidden>
           <h2 id="deleted-title" tabindex="-1">지운 문서</h2>
           <p>되살리면 지우기 바로 전 내용으로 원래 폴더에 돌아오고, 모든 사람의 목록에 다시 나타납니다.</p>
           <p id="deleted-error" role="alert"></p>
           <p id="deleted-note" role="status"></p>
           <ul id="deleted-list" aria-label="되살릴 수 있는 문서"></ul>
-          <p id="deleted-more" hidden>오래된 기록은 다 살펴보지 못했습니다. 여기에 없는 문서는 GitHub 저장소 기록에서 찾을 수 있습니다.</p>
+          <p id="deleted-more" hidden>오래된 기록은 다 살펴보지 못했습니다. 여기에 없는 문서는 Git 기록에서 찾을 수 있습니다.</p>
         </section>
       </div>
     </dialog>

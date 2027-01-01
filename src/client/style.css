@@ -125,7 +125,7 @@ body { margin: 0; }
 #first h2 { margin: 0 0 8px; font-size: 20px; }
 #import-panel ol { display: grid; gap: 10px; margin: 0; padding-left: 20px; list-style: decimal; word-break: keep-all; }
 #import-panel a { color: var(--brand); text-decoration: underline; }
-#import-error:empty, #import-note:empty { display: none; }
+#import-error:empty, #import-note:empty, #export-error:empty, #export-command:empty { display: none; }
 #folder-note { display: grid; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--notice); font-size: 14px; overflow-wrap: anywhere; }
 #folder-note p { color: inherit; }
 #folder-note div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -135,7 +135,7 @@ body { margin: 0; }
 #deleted-list li, #agents-list li, #members-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #deleted-list:empty, #agents-list:empty, #members-list:empty { display: none; }
 #agents-form, #members-form { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-#deleted-error, #agents-error, #import-error, #members-error { color: var(--error); }
+#deleted-error, #agents-error, #import-error, #members-error, #export-error { color: var(--error); }
 #deleted-error:empty, #deleted-note:empty, #agents-error:empty, #members-error:empty { display: none; }
 #members-note:empty, #members-domain:empty { display: none; }
 #deleted-list span, #members-list span { min-width: 0; overflow-wrap: anywhere; }
@@ -156,9 +156,10 @@ body { margin: 0; }
 /* 내용을 내려도 닫기 단추 밑으로 글이 지나가지 않게 제목 줄을 붙여 둔다. */
 .panel > h2 { position: sticky; top: -22px; z-index: 1; margin: -22px -28px 0; padding: 22px 72px 8px 28px; background: var(--popover); font-size: 18px; font-weight: 600; line-height: 1.3; }
 .panel > h2:focus { outline: none; }
-#import-open { justify-self: start; }
+#import-open, #export-zip, #export-key { justify-self: start; }
+#export-panel > h3 { margin: 8px 0 -8px; font-size: 15px; font-weight: 600; }
 #agent-token { display: grid; gap: 8px; min-width: 0; }
-#agent-setup { display: grid; gap: 16px; min-width: 0; }
+#agent-setup, #export-command { display: grid; gap: 16px; min-width: 0; }
 .copy { display: grid; gap: 6px; min-width: 0; }
 .copy > div { display: flex; align-items: center; gap: 12px; }
 .copy .btn { flex: none; }

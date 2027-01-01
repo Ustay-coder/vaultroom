@@ -26,6 +26,7 @@ import { setupSettings } from './settings.ts';
 import { showEdit } from './edited.ts';
 import { overlapMarks, showOverlaps } from './overlaps.ts';
 import { chosen, showUnsent } from './unsent.ts';
+import { setupExport } from './export.ts';
 import { setupImport } from './import.ts';
 import { linkSuggestions } from './wikilinks.ts';
 
@@ -40,7 +41,7 @@ async function start() {
   const res = await fetch('/api/session');
   if (res.status === 401) return showLogin(((await res.json()) as { login: string }).login);
   if (!res.ok) return void (document.body.textContent = await res.text());
-  const { name, admin, defaultDoc, folder, importRepo, mac } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string; importRepo: string | null; mac: boolean };
+  const { name, admin, defaultDoc, folder, importRepo, canExport, mac } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string; importRepo: string | null; canExport: boolean; mac: boolean };
   isMac = mac;
   $('#app').hidden = false;
   setupHeader();
@@ -53,6 +54,7 @@ async function start() {
   setupAgents();
   if (admin) setupMembers();
   if (importRepo !== null) setupImport(importRepo);
+  if (canExport) setupExport();
   $('#first-create').onclick = () => $('#create').click();
   showOpening('문서를 불러오는 중입니다.');
   const slow = window.setTimeout(() => showOpening('문서를 불러오는 데 오래 걸리고 있습니다.', KEPT), SLOW_MS);
