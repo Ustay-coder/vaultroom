@@ -212,6 +212,26 @@
           <button id="export-key" class="btn" data-variant="outline" type="button">git 명령 만들기</button>
           <p id="export-error" role="alert"></p>
           <div id="export-command"></div>
+          <h3>자동 백업</h3>
+          <p>글이 바뀌면 10분쯤 모았다가 다른 Git 저장소에도 보냅니다. GitHub, GitLab, Codeberg나 직접 운영하는 Git 서버를 쓸 수 있습니다.</p>
+          <form id="backup-form" hidden>
+            <div class="field">
+              <label for="backup-address">저장소 주소</label>
+              <input id="backup-address" class="input" name="url" type="url" autocomplete="off" spellcheck="false" maxlength="1000" placeholder="https://github.com/이름/저장소.git" aria-describedby="backup-help" required />
+            </div>
+            <div class="field">
+              <label for="backup-token">토큰</label>
+              <input id="backup-token" class="input" name="token" type="password" autocomplete="off" maxlength="1000" required />
+            </div>
+            <p id="backup-help">새로 만든 빈 비공개 저장소를 쓰세요. 지운 글까지 모든 기록이 갑니다. 토큰에는 그 저장소에 쓰는 권한만 주세요.</p>
+            <button class="btn">백업 켜기</button>
+          </form>
+          <div id="backup-state" hidden>
+            <strong id="backup-url"></strong>
+            <p id="backup-note" role="status"></p>
+            <div id="backup-actions"></div>
+          </div>
+          <p id="backup-error" role="alert"></p>
         </section>
         <section id="deleted-panel" class="panel" aria-labelledby="deleted-title" hidden>
           <h2 id="deleted-title" tabindex="-1">지운 문서</h2>

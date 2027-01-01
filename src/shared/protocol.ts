@@ -92,3 +92,6 @@ export interface AgentToken {
   owner: string;
   createdAt: number;
 }
+
+/** 다른 Git 저장소로 보내는 자동 백업. latest는 지금 글까지 모두 보냈다는 뜻이다. */
+export type BackupStatus = { url: null } | { url: string; at: number | null; error: string | null; latest: boolean; running: boolean };

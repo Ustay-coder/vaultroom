@@ -58,7 +58,11 @@ async function readLines(request: Request): Promise<string[] | null> {
     chunks.push(chunk);
     if ((size += chunk.length) > MAX_REQUEST) return null;
   }
-  const all = Buffer.concat(chunks);
+  return readPackets(Buffer.concat(chunks));
+}
+
+/** Git이 주고받는 줄. 형식이 틀리면 null. */
+export function readPackets(all: Buffer): string[] | null {
   const lines: string[] = [];
   for (let at = 0; at < all.length; ) {
     const length = parseInt(all.toString('latin1', at, at + 4), 16);
@@ -70,7 +74,7 @@ async function readLines(request: Request): Promise<string[] | null> {
 }
 
 /** 받는 쪽에 없는 것. have까지의 커밋이 가리키는 것은 이미 있다. */
-function missing(objects: Objects, history: History, have: string | null, want: string): [id: string, type: number][] {
+export function missing(objects: Objects, history: History, have: string | null, want: string): [id: string, type: number][] {
   const seen = new Set<string>();
   const found: [string, number][] = [];
   const walk = (tree: string, add: boolean) => {
@@ -93,7 +97,24 @@ function missing(objects: Objects, history: History, have: string | null, want: 
   return found;
 }
 
-function* packOf(objects: Objects, ids: [id: string, type: number][], reply: string): Generator<Uint8Array> {
+const headOf = (type: number, size: number): Uint8Array => {
+  const bytes: number[] = [];
+  let byte = (type << 4) | (size & 15);
+  for (let rest = Math.floor(size / 16); rest; rest = Math.floor(rest / 128)) {
+    bytes.push(byte | 128);
+    byte = rest & 127;
+  }
+  return Uint8Array.from([...bytes, byte]);
+};
+
+/** packOf가 만들 묶음의 크기. 앞에 붙이는 reply는 뺀다. */
+export const packSize = (objects: Objects, ids: [id: string, type: number][]) =>
+  ids.reduce((sum, [id, type]) => {
+    const { size, packed } = objects.find(id)!;
+    return sum + headOf(type, size).length + packed;
+  }, 12 + 20);
+
+export function* packOf(objects: Objects, ids: [id: string, type: number][], reply: string): Generator<Uint8Array> {
   const hash = createHash('sha1');
   const head = Buffer.alloc(12);
   head.write('PACK');
@@ -103,14 +124,7 @@ function* packOf(objects: Objects, ids: [id: string, type: number][], reply: str
   yield Buffer.concat([Buffer.from(reply), head]);
   function* bodies() {
     for (const [id, type] of ids) {
-      const { size } = objects.find(id)!;
-      const bytes: number[] = [];
-      let byte = (type << 4) | (size & 15);
-      for (let rest = Math.floor(size / 16); rest; rest = Math.floor(rest / 128)) {
-        bytes.push(byte | 128);
-        byte = rest & 127;
-      }
-      yield Uint8Array.from([...bytes, byte]);
+      yield headOf(type, objects.find(id)!.size);
       yield* objects.zipped(id);
     }
   }
