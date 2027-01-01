@@ -5,12 +5,17 @@ import { crc32, createInflate, deflateSync, inflateSync } from 'node:zlib';
 export const COMMIT = 1;
 export const TREE = 2;
 export const BLOB = 3;
+/** 다른 내용(base)과의 차이로 적은 것. */
+const DELTA = 7;
 const NAMES = ['', 'commit', 'tree', 'blob'];
 
 /** SQLite 행 하나는 2MB까지다. */
 const PART = 1_000_000;
 /** 이보다 큰 파일은 메모리에 펼치지 않고 흘려보내며 읽는다. Durable Object의 메모리는 128MB다. */
 const IN_MEMORY = 16_000_000;
+/** 차이로 적은 파일은 앞뒤 내용을 모두 메모리에 펼쳐야 한다. */
+const MAX_DELTA = 20 * 1024 * 1024;
+const BIG_DELTA = '20MB가 넘는 파일이 바뀌었습니다. git config core.bigFileThreshold 20m을 한 번 실행하고 다시 올려 주세요';
 /** 앞에 붙는 2바이트와 뒤에 붙는 4바이트를 빼면 ZIP에 그대로 넣을 수 있는 deflate 자료다. */
 export const ZLIB_HEAD = 2;
 export const ZLIB_TAIL = 4;
@@ -82,7 +87,8 @@ export class Objects {
     const entries: TreeEntry[] = [];
     for (let at = 0; at < body.length; ) {
       const space = body.indexOf(0x20, at);
-      const end = body.indexOf(0, space);
+      const end = space < 0 ? -1 : body.indexOf(0, space);
+      if (end < 0 || end + 21 > body.length) throw new BadPack('broken tree');
       entries.push({ mode: body.toString('latin1', at, space), name: body.toString('utf8', space + 1, end), id: body.toString('hex', end + 1, end + 21) });
       at = end + 21;
     }
@@ -101,9 +107,9 @@ export class Objects {
     this.storage.sql.exec('DELETE FROM objects WHERE id = ?', id);
   }
 
-  /** Git 묶음을 흘려받아 넣는다. 다른 내용과의 차이로 적은 것(delta)은 우리 플러그인이 보내지 않으므로 받지 않는다. */
-  async unpack(pack: ReadableStream): Promise<void> {
-    const input = new Input(pack);
+  /** Git 묶음을 흘려받아 넣는다. */
+  async unpack(pack: ReadableStream | Input): Promise<void> {
+    const input = pack instanceof Input ? pack : new Input(pack);
     try {
       await this.#unpackAll(input);
     } catch (error) {
@@ -124,6 +130,10 @@ export class Objects {
         byte = (await input.take(1))[0]!;
         size += (byte & 127) * unit;
       }
+      if (type === DELTA) {
+        await this.#unpackDelta(input, size);
+        continue;
+      }
       if (!NAMES[type]) throw new BadPack(`object type ${type}`);
       if (size <= IN_MEMORY) await this.#unpackSmall(input, type, size);
       else if (type === BLOB) await this.#unpackBig(input, size);
@@ -134,6 +144,11 @@ export class Objects {
   }
 
   async #unpackSmall(input: Input, type: number, size: number) {
+    const { body, zipped } = await this.#inflate(input, size);
+    this.put(type, body, zipped);
+  }
+
+  async #inflate(input: Input, size: number): Promise<{ body: Buffer; zipped: Buffer }> {
     // 압축이 안 되는 내용도 이만큼을 넘지 않는다.
     const ahead = await input.peek(size + Math.ceil(size / 1000) + 64);
     let result: { buffer: Buffer; engine: { bytesWritten: number } };
@@ -143,7 +158,17 @@ export class Objects {
       throw new BadPack('broken data');
     }
     if (result.buffer.length !== size) throw new BadPack('wrong size');
-    this.put(type, result.buffer, await input.take(result.engine.bytesWritten));
+    return { body: result.buffer, zipped: await input.take(result.engine.bytesWritten) };
+  }
+
+  /** git은 차이를 적을 때 바탕이 되는 내용을 먼저 보낸다. */
+  async #unpackDelta(input: Input, size: number) {
+    const base = (await input.take(20)).toString('hex');
+    const found = this.find(base);
+    if (!found) throw new BadPack(`missing base ${base}`);
+    if (size > MAX_DELTA || found.size > MAX_DELTA) throw new PushRefused(BIG_DELTA);
+    const { body } = await this.#inflate(input, size);
+    this.put(found.type, applyDelta(this.read(base), body));
   }
 
   async #unpackBig(input: Input, size: number) {
@@ -218,15 +243,61 @@ export class Objects {
 
 export const isFolder = (entry: TreeEntry) => entry.mode === '40000';
 
+/** https://git-scm.com/docs/pack-format#_deltified_representation */
+function applyDelta(base: Uint8Array, delta: Uint8Array): Uint8Array {
+  let at = 0;
+  const next = () => {
+    if (at >= delta.length) throw new BadPack('broken delta');
+    return delta[at++]!;
+  };
+  const number = () => {
+    let value = 0;
+    for (let unit = 1, byte = 128; byte & 128; unit *= 128) {
+      byte = next();
+      value += (byte & 127) * unit;
+    }
+    return value;
+  };
+  if (number() !== base.length) throw new BadPack('wrong base');
+  const size = number();
+  if (size > MAX_DELTA) throw new PushRefused(BIG_DELTA);
+  const result = new Uint8Array(size);
+  let filled = 0;
+  while (at < delta.length) {
+    const op = next();
+    let piece: Uint8Array;
+    if (op & 128) {
+      let [from, length] = [0, 0];
+      for (let n = 0; n < 4; n++) if (op & (1 << n)) from += next() * 2 ** (8 * n);
+      for (let n = 0; n < 3; n++) if (op & (16 << n)) length += next() * 2 ** (8 * n);
+      length ||= 0x10000;
+      if (from + length > base.length) throw new BadPack('broken delta');
+      piece = base.subarray(from, from + length);
+    } else {
+      if (!op || at + op > delta.length) throw new BadPack('broken delta');
+      piece = delta.subarray(at, at + op);
+      at += op;
+    }
+    if (filled + piece.length > size) throw new BadPack('broken delta');
+    result.set(piece, filled);
+    filled += piece.length;
+  }
+  if (filled !== size) throw new BadPack('broken delta');
+  return result;
+}
+
 /** 보낸 묶음이 잘못됐다. */
 export class BadPack extends Error {}
 
+/** 올린 사람의 터미널에 그대로 보여 줄 까닭. */
+export class PushRefused extends BadPack {}
+
 /** 흘러오는 바이트를 필요한 만큼씩 꺼낸다. 꺼낸 바이트로 묶음 끝의 확인값을 셈한다. */
-class Input {
+export class Input {
   #buffer: Buffer = Buffer.alloc(0);
   #done = false;
   readonly #reader: ReadableStreamDefaultReader<Uint8Array>;
-  readonly #hash = createHash('sha1');
+  #hash = createHash('sha1');
 
   constructor(stream: ReadableStream<Uint8Array>) {
     this.#reader = stream.getReader();
@@ -260,6 +331,11 @@ class Input {
 
   async drain() {
     while (!this.#done) this.#done = (await this.#reader.read()).done;
+  }
+
+  /** 여기부터 다시 셈한다. */
+  restartSum() {
+    this.#hash = createHash('sha1');
   }
 
   /** 지금까지 꺼낸 바이트의 SHA-1. */

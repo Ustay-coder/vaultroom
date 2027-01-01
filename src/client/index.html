@@ -152,6 +152,7 @@
           <button id="agents" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13v1M15 13v1" /></svg>에이전트 연결</button>
           <button id="members" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-4 3-6 6.5-6s5.9 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3.2 2.7 3.5 5.5" /></svg>구성원 관리</button>
           <button id="import" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>옵시디언에서 가져오기</button>
+          <button id="devices" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5" /></svg>내 컴퓨터와 동기화</button>
           <button id="export" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 20h16" /></svg>문서 꺼내기</button>
           <button id="deleted" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>지운 문서</button>
           <button id="logout" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></svg>로그아웃</button>
@@ -200,6 +201,21 @@
           <p id="import-error" role="alert"></p>
           <p id="import-note" role="status"></p>
           <button id="import-open" class="btn" type="button">옵시디언 열기</button>
+        </section>
+        <section id="devices-panel" class="panel" aria-labelledby="devices-title" hidden>
+          <h2 id="devices-title" tabindex="-1">내 컴퓨터와 동기화</h2>
+          <p>옵시디언에서 쓴 글을 Git으로 올리면 여기에 합쳐지고, 여기서 쓴 글은 옵시디언으로 내려받습니다. 컴퓨터마다 따로 연결하세요.</p>
+          <ul id="devices-list" aria-label="연결된 컴퓨터"></ul>
+          <form id="devices-form">
+            <div class="field">
+              <label for="device-name">컴퓨터 이름</label>
+              <input id="device-name" class="input" name="name" autocomplete="off" maxlength="40" placeholder="예: 회사 노트북" required />
+            </div>
+            <button class="btn">연결하기</button>
+          </form>
+          <p id="devices-error" role="alert"></p>
+          <div id="device-setup"></div>
+          <p>저절로 주고받게 하려면 옵시디언의 커뮤니티 플러그인 Git을 설치하고, 자동으로 커밋하고 동기화할 간격을 정하세요.</p>
         </section>
         <section id="export-panel" class="panel" aria-labelledby="export-title" hidden>
           <h2 id="export-title" tabindex="-1">문서 꺼내기</h2>

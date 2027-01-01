@@ -31,6 +31,7 @@ export class Vault extends DurableObject<Env> {
   #repo: Store;
   #search: SearchIndex;
   #tokens: TokenStore;
+  #devices: TokenStore;
   #members: MemberStore;
   #imports: ImportStore;
   #running: Promise<unknown> = Promise.resolve();
@@ -39,7 +40,8 @@ export class Vault extends DurableObject<Env> {
     super(ctx, env);
     this.#repo = openStore(env);
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (path TEXT PRIMARY KEY, room TEXT NOT NULL, alias INTEGER NOT NULL)');
-    this.#tokens = new TokenStore(ctx.storage.sql);
+    this.#tokens = new TokenStore(ctx.storage.sql, 'tokens');
+    this.#devices = new TokenStore(ctx.storage.sql, 'devices');
     this.#members = new MemberStore(ctx.storage.sql);
     this.#imports = new ImportStore(ctx.storage.sql);
     this.#search = new SearchIndex(ctx.storage, env.VAULT_FOLDER, this.#repo, () => this.#repo.tree(), (path) => this.#isShown(path));
@@ -83,6 +85,19 @@ export class Vault extends DurableObject<Env> {
 
   findToken(token: string): Promise<AgentToken | null> {
     return this.#tokens.find(token);
+  }
+
+  /** git으로 올리고 받는 기기. */
+  devices(): AgentToken[] {
+    return this.#devices.list();
+  }
+
+  addDevice(name: string, owner: string, email: string | null): Promise<string> {
+    return this.#devices.add(name, owner, email);
+  }
+
+  removeDevice(id: string) {
+    this.#devices.remove(id);
   }
 
   members(): Member[] {
@@ -249,8 +264,11 @@ export class Vault extends DurableObject<Env> {
     return this.#imports.addExportKey(by);
   }
 
-  findExporter(key: string): Promise<Importer | null> {
-    return this.#imports.findExporter(key);
+  /** git 주소에 든 열쇠의 주인. 꺼내기용 열쇠로는 올릴 수 없다. */
+  async findGitUser(key: string): Promise<(Importer & { canPush: boolean }) | null> {
+    const device = await this.#devices.ownerOf(key);
+    const by = device ?? (await this.#imports.findExporter(key));
+    return by && { ...by, canPush: device !== null };
   }
 
   /** 옵시디언의 파일 목록을 받아 무엇을 보내야 하는지 알려 준다. */

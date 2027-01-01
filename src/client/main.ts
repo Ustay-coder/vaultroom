@@ -14,6 +14,7 @@ import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
 import { setupHeader, showPeople, showSave, showTitle, type SaveMark } from './header.ts';
 import { setupAgents } from './agents.ts';
+import { setupDevices } from './devices.ts';
 import { setupDeleted } from './deleted.ts';
 import { setupMembers } from './members.ts';
 import { imageUpload, setupImageButton } from './images.ts';
@@ -54,7 +55,10 @@ async function start() {
   setupAgents();
   if (admin) setupMembers();
   if (importRepo !== null) setupImport(importRepo);
-  if (canExport) setupExport();
+  if (canExport) {
+    setupDevices();
+    setupExport();
+  }
   $('#first-create').onclick = () => $('#create').click();
   showOpening('문서를 불러오는 중입니다.');
   const slow = window.setTimeout(() => showOpening('문서를 불러오는 데 오래 걸리고 있습니다.', KEPT), SLOW_MS);

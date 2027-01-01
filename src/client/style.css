@@ -125,20 +125,20 @@ body { margin: 0; }
 #first h2 { margin: 0 0 8px; font-size: 20px; }
 #import-panel ol { display: grid; gap: 10px; margin: 0; padding-left: 20px; list-style: decimal; word-break: keep-all; }
 #import-panel a { color: var(--brand); text-decoration: underline; }
-#import-error:empty, #import-note:empty, #export-error:empty, #export-command:empty { display: none; }
+#import-error:empty, #import-note:empty, #export-error:empty, #devices-error:empty, #device-setup:empty, #export-command:empty { display: none; }
 #folder-note { display: grid; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--notice); font-size: 14px; overflow-wrap: anywhere; }
 #folder-note p { color: inherit; }
 #folder-note div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #folder-note .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #name-error, #delete-error, #login-error { color: var(--error); }
-#deleted-list, #agents-list, #members-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-#deleted-list li, #agents-list li, #members-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#deleted-list:empty, #agents-list:empty, #members-list:empty { display: none; }
-#agents-form, #members-form { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-#deleted-error, #agents-error, #import-error, #members-error, #export-error, #backup-error { color: var(--error); }
+#deleted-list, #agents-list, #members-list, #devices-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+#deleted-list li, #agents-list li, #members-list li, #devices-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#deleted-list:empty, #agents-list:empty, #members-list:empty, #devices-list:empty { display: none; }
+#agents-form, #members-form, #devices-form { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+#deleted-error, #agents-error, #import-error, #members-error, #export-error, #backup-error, #devices-error { color: var(--error); }
 #deleted-error:empty, #deleted-note:empty, #agents-error:empty, #members-error:empty { display: none; }
 #members-note:empty, #members-domain:empty { display: none; }
-#deleted-list span, #members-list span { min-width: 0; overflow-wrap: anywhere; }
+#deleted-list span, #members-list span, #devices-list span { min-width: 0; overflow-wrap: anywhere; }
 #deleted-list small, #members-list small { display: block; color: var(--quiet); }
 #settings-dialog > div { display: grid; grid-template: auto minmax(0, 1fr) / 236px minmax(0, 1fr); gap: 0; width: 820px; max-width: calc(100% - 2rem); height: 540px; padding: 0; overflow: hidden; }
 #settings-dialog > div > header { padding: 20px 20px 12px; }
@@ -165,7 +165,7 @@ body { margin: 0; }
 #backup-actions { display: flex; gap: 8px; }
 #export-panel > h3 { margin: 8px 0 -8px; font-size: 15px; font-weight: 600; }
 #agent-token { display: grid; gap: 8px; min-width: 0; }
-#agent-setup, #export-command { display: grid; gap: 16px; min-width: 0; }
+#agent-setup, #export-command, #device-setup { display: grid; gap: 16px; min-width: 0; }
 .copy { display: grid; gap: 6px; min-width: 0; }
 .copy > div { display: flex; align-items: center; gap: 12px; }
 .copy .btn { flex: none; }

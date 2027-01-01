@@ -1,4 +1,4 @@
-import { addMessage, CommitStore, deletionsOf, editorsOf, findLastEdit, landedSaves, saveMessage, treeOf, type Change } from './commits.ts';
+import { addMessage, CommitStore, deletionsOf, editorsOf, findLastEdit, isOurs, landedSaves, saveMessage, treeOf, type Change } from './commits.ts';
 import type { GitStore } from './gitstore.ts';
 import { NO_COMMIT } from '../shared/pack.ts';
 import { MAX_BYTES, RemoteError, UnsupportedError, type Deletion, type Entry, type RemoteDoc, type RemoteFile, type SaveRequest, type StagePush, type Tree } from './store.ts';
@@ -99,8 +99,9 @@ export class OwnRepo extends CommitStore {
   }
 
   async deleted(tree: Tree): Promise<{ docs: Deletion[]; more: boolean }> {
-    const commits = await ask(this.connect, '기록을 읽지', async (git) => git.removals(MAX_REMOVALS), true);
-    return deletionsOf(commits, tree, commits.length === MAX_REMOVALS, () => null);
+    const removals = await ask(this.connect, '기록을 읽지', async (git) => git.removals(MAX_REMOVALS), true);
+    const outside = new Map(removals.filter(({ commit }) => !isOurs(commit.commit.message)).map(({ commit, paths }) => [commit.sha, { paths, more: false }]));
+    return deletionsOf(removals.map(({ commit }) => commit), tree, removals.length === MAX_REMOVALS, ({ sha }) => outside.get(sha) ?? null);
   }
 
   async stage({ branch, from, to, pack }: StagePush): Promise<'ok' | 'stale'> {
