@@ -3,7 +3,8 @@ import { Backup } from './backup.ts';
 import type { Commit } from './commits.ts';
 import type { Env } from './index.ts';
 import { serveClone, streamOf, zipFiles, type History } from './export.ts';
-import { BadPack, BLOB, COMMIT, isFolder, Objects, TREE, type TreeEntry } from './objects.ts';
+import { BadPack, BLOB, COMMIT, isFolder, Objects, PushRefused, TREE, type TreeEntry } from './objects.ts';
+import { changesOf, checkTree, diffTrees, newCommits, serveReceive } from './receive.ts';
 import type { Entry } from './store.ts';
 import type { BackupStatus } from '../shared/protocol.ts';
 
@@ -19,12 +20,15 @@ export type Placing = { path: string; mode: string; sha: string | null };
 /** conflict는 같은 이름의 파일과 폴더가 함께 생기는 경우다. */
 export type Outcome = 'ok' | 'stale' | 'conflict';
 
+/** 올려도 되는 사람이면 Worker가 붙인다. */
+export const CAN_PUSH = 'x-vaultroom-can-push';
+
 type CommitRow = { id: string; parent: string | null; message: string; author: string; at: number };
 
 /**
  * 문서 원본을 Git 형식 그대로 보관한다. GitHub 없이 쓰는 사이트에 하나 있다.
  *
- * 커밋은 한 줄로만 이어진다. 형식이 Git이라 언제든 git clone으로 기록까지 가지고 나갈 수 있다.
+ * 커밋에는 넣은 차례(seq)가 있고, 부모는 늘 자식보다 앞선다. 마지막 커밋이 지금 글이다. 형식이 Git이라 언제든 git clone으로 기록까지 가지고 나갈 수 있다.
  */
 export class GitStore extends DurableObject<Env> {
   readonly #objects: Objects;
@@ -38,6 +42,8 @@ export class GitStore extends DurableObject<Env> {
     this.#backup = new Backup(ctx.storage, this.#objects, () => this.#history(), Number(env.BACKUP_IDLE_MS));
     const { sql } = ctx.storage;
     sql.exec('CREATE TABLE IF NOT EXISTS commits (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, parent TEXT, message TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL)');
+    // 처음 만든 표에는 합친 커밋의 나머지 부모가 없다.
+    if (!sql.exec<{ name: string }>('PRAGMA table_info(commits)').toArray().some(({ name }) => name === 'merged')) sql.exec("ALTER TABLE commits ADD COLUMN merged TEXT NOT NULL DEFAULT ''");
     sql.exec('CREATE TABLE IF NOT EXISTS changes (path TEXT NOT NULL, seq INTEGER NOT NULL, removed INTEGER NOT NULL, PRIMARY KEY (path, seq)) WITHOUT ROWID');
     sql.exec('CREATE INDEX IF NOT EXISTS removals ON changes (seq) WHERE removed = 1');
     sql.exec('CREATE TABLE IF NOT EXISTS staged (branch TEXT PRIMARY KEY, id TEXT NOT NULL)');
@@ -129,12 +135,18 @@ export class GitStore extends DurableObject<Env> {
       .map(toCommit);
   }
 
-  /** 파일이 없어진 커밋. 최근 것부터 준다. */
-  removals(count: number): Commit[] {
-    return this.ctx.storage.sql
-      .exec<CommitRow>('SELECT id, parent, message, author, at FROM commits WHERE seq IN (SELECT DISTINCT seq FROM changes WHERE removed = 1 ORDER BY seq DESC LIMIT ?) ORDER BY seq DESC', count)
-      .toArray()
-      .map(toCommit);
+  /** 파일이 없어진 커밋과 없어진 문서. 최근 것부터 준다. */
+  removals(count: number): { commit: Commit; paths: string[] }[] {
+    const rows = this.ctx.storage.sql
+      .exec<CommitRow & { seq: number }>('SELECT seq, id, parent, message, author, at FROM commits WHERE seq IN (SELECT DISTINCT seq FROM changes WHERE removed = 1 ORDER BY seq DESC LIMIT ?) ORDER BY seq DESC', count)
+      .toArray();
+    return rows.map((row) => ({
+      commit: toCommit(row),
+      paths: this.ctx.storage.sql
+        .exec<{ path: string }>("SELECT path FROM changes INDEXED BY removals WHERE removed = 1 AND seq = ? AND path LIKE '%.md'", row.seq)
+        .toArray()
+        .map(({ path }) => path),
+    }));
   }
 
   /** 옮길 볼트의 내용을 받아 둔다. 어느 경로에 놓을지는 commit이 정한다. */
@@ -199,26 +211,88 @@ export class GitStore extends DurableObject<Env> {
 
   /** 통째로 꺼내기. 꺼내도 되는 사람인지는 Worker가 먼저 확인한다. */
   override async fetch(request: Request): Promise<Response> {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     if (pathname === '/api/export.zip') {
       const head = this.#head();
       return zipFiles(this.#objects, this.#files(head), this.#commit(head)!.at);
     }
-    return serveClone(request, this.#objects, this.#history());
+    const isPush = pathname.endsWith('/git-receive-pack') || (pathname.endsWith('/info/refs') && searchParams.get('service') === 'git-receive-pack');
+    if (!isPush) return serveClone(request, this.#objects, this.#history());
+    if (request.headers.get(CAN_PUSH) !== '1') return new Response('읽기만 할 수 있는 주소입니다\n', { status: 403 });
+    return serveReceive(request, this.#objects, this.#head(), (from, to) => this.#accept(from, to));
   }
 
   #history(): History {
     return {
       head: this.#head(),
       has: (id) => this.#seq(id) !== null,
-      between: (after, to) =>
-        this.ctx.storage.sql
-          .exec<{ id: string }>('SELECT id FROM commits WHERE seq > ? AND seq <= ? ORDER BY seq', after ? this.#seq(after)! : -1, this.#seq(to)!)
-          .toArray()
-          .map(({ id }) => id),
+      missing: (haves, want) => this.#missing(haves, want),
       rootOf: (id) => this.#rootOf(id),
       latest: (ids) => ids.reduce<string | null>((best, id) => (best === null || this.#seq(id)! > this.#seq(best)! ? id : best), null),
     };
+  }
+
+  #missing(haves: string[], want: string): { commits: string[]; edge: string[] } {
+    const wanted = new Map([...haves.map((id) => [id, false] as const), ...(haves.includes(want) ? [] : [[want, true] as const])]);
+    const commits: string[] = [];
+    const edge = new Set(haves.slice(0, 1));
+    let left = haves.includes(want) ? 0 : 1;
+    // 부모가 늘 앞서므로 뒤에서부터 보면 차례가 왔을 때 누구의 것인지 이미 정해져 있다.
+    const rows = this.ctx.storage.sql.exec<{ id: string; parent: string | null; merged: string }>('SELECT id, parent, merged FROM commits ORDER BY seq DESC');
+    for (const { id, parent, merged } of rows) {
+      if (!left) break;
+      const isWanted = wanted.get(id);
+      if (isWanted === undefined) continue;
+      if (isWanted) {
+        left--;
+        commits.push(id);
+      }
+      for (const up of parent ? [parent, ...merged.split(' ').filter(Boolean)] : []) {
+        const before = wanted.get(up);
+        if (isWanted && before === undefined) {
+          wanted.set(up, true);
+          left++;
+        } else if (!isWanted && before !== false) {
+          wanted.set(up, false);
+          if (before) left--;
+        }
+        if (isWanted) edge.add(up);
+      }
+    }
+    return { commits: commits.toReversed(), edge: [...edge].filter((id) => wanted.get(id) === false) };
+  }
+
+  /** 밖에서 올린 커밋을 기록에 잇는다. 지금 글 위에 이은 것만 받아, 웹에서 쓴 글이 사라지지 않는다. */
+  #accept(from: string, to: string) {
+    const head = this.#head();
+    if (from !== head) throw new PushRefused('그사이 새 글이 생겼습니다. git pull을 먼저 해 주세요');
+    if (to === head) return;
+    const commits = newCommits(this.#objects, to, (id) => this.#seq(id) !== null);
+    const { sql } = this.ctx.storage;
+    const isNew = sql.exec('SELECT 1 FROM commits LIMIT 2').toArray().length === 1 && !this.#folder(this.#rootOf(head)).length;
+    if (!commits.some(({ parents }) => parents.includes(head))) {
+      // 아직 아무것도 쓰지 않은 사이트는 다른 곳에서 쓰던 기록을 통째로 받는다.
+      if (!isNew) throw new PushRefused('지금 글 위에 이어진 기록이 아닙니다. git pull을 먼저 해 주세요');
+    }
+    // 지금 글에 있는 것은 이미 확인했다.
+    const seen = new Set<string>();
+    const mark = (tree: string) => {
+      seen.add(tree);
+      for (const entry of this.#folder(tree)) if (isFolder(entry)) mark(entry.id);
+      else seen.add(entry.id);
+    };
+    mark(this.#rootOf(head));
+    for (const { tree } of commits) checkTree(this.#objects, tree, seen);
+    this.ctx.storage.transactionSync(() => {
+      if (isNew && !commits.some(({ parents }) => parents.includes(head))) sql.exec('DELETE FROM commits');
+      for (const { id, tree, parents, author, at, message } of commits) {
+        const [parent = null, ...merged] = parents;
+        const { seq } = sql.exec<{ seq: number }>('INSERT INTO commits (id, parent, message, author, at, merged) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq', id, parent, message, author, at, merged.join(' ')).one();
+        const diffs = (parents.length ? parents : [null]).map((up) => diffTrees((folder) => this.#folder(folder), up && this.#rootOf(up), tree));
+        for (const { path, removed } of changesOf(diffs)) sql.exec('INSERT INTO changes (path, seq, removed) VALUES (?, ?, ?)', path, seq, removed ? 1 : 0);
+      }
+    });
+    this.ctx.waitUntil(this.#backup.changed());
   }
 
   #head(): string {

@@ -3,7 +3,7 @@ import { cleanName, finishLogin, startLogin } from './google.ts';
 import { admins, companyDomain, roleOf, type Role } from './members.ts';
 import { keyMatches, readSession, SESSION_COOKIE, sessionCookie, type Session } from './session.ts';
 import type { MemberList } from '../shared/protocol.ts';
-import type { GitStore } from './gitstore.ts';
+import { CAN_PUSH, type GitStore } from './gitstore.ts';
 import { serveImport } from './import.ts';
 import { serveMcp } from './mcp.ts';
 import type { DocRoom } from './room.ts';
@@ -88,11 +88,12 @@ export default {
       if (!canImport) return new Response('관리자만 볼트를 옮길 수 있습니다', { status: 403 });
       return Response.json({ code: await env.VAULT.getByName(vaultName(env)).addImportCode({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
     }
-    if (['/api/export-key', '/api/export.zip', '/api/backup'].includes(url.pathname)) {
+    if (['/api/export-key', '/api/export.zip', '/api/backup', '/api/devices'].includes(url.pathname)) {
       if (!isOwn(env)) return new Response('not found', { status: 404 });
       // 웹에 보여 주지 않는 폴더와 지운 글까지 들어 있다.
       if (!canImport) return new Response('관리자만 문서를 꺼낼 수 있습니다', { status: 403 });
       if (url.pathname === '/api/backup') return backup(request, env);
+      if (url.pathname === '/api/devices') return devices(request, env, session);
       if (url.pathname === '/api/export.zip' && request.method === 'GET') return ownStore(env).fetch(new Request(url));
       if (url.pathname === '/api/export-key' && request.method === 'POST') {
         return Response.json({ key: await env.VAULT.getByName(vaultName(env)).addExportKey({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
@@ -113,17 +114,20 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-/** git clone이 쓰는 주소. 로그인 쿠키 대신, 꺼내기용으로 만든 열쇠를 비밀번호로 받는다. */
+/** git이 쓰는 주소. 로그인 쿠키 대신, 꺼내기용이나 기기용으로 만든 열쇠를 비밀번호로 받는다. */
 async function serveGit(request: Request, env: Env): Promise<Response> {
   if (!isOwn(env)) return new Response('not found\n', { status: 404 });
   const basic = /^Basic (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   const key = basic && /:(.+)$/.exec(Buffer.from(basic, 'base64').toString())?.[1];
-  const by = key ? await env.VAULT.getByName(vaultName(env)).findExporter(key) : null;
+  const by = key ? await env.VAULT.getByName(vaultName(env)).findGitUser(key) : null;
   // 관리자에서 뺀 사람은 남은 열쇠로도 꺼내지 못한다.
   if (!by || (by.email !== null && !admins(env).includes(by.email))) {
-    return new Response('주소가 만료됐습니다. Vaultroom의 문서 꺼내기에서 새로 만들어 주세요\n', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="Vaultroom"' } });
+    return new Response('주소가 만료됐거나 연결이 끊겼습니다. Vaultroom의 설정에서 새로 만들어 주세요\n', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="Vaultroom"' } });
   }
-  return ownStore(env).fetch(request);
+  const headers = new Headers(request.headers);
+  headers.delete('authorization');
+  headers.set(CAN_PUSH, by.canPush ? '1' : '0');
+  return ownStore(env).fetch(new Request(request, { headers }));
 }
 
 type Setup = { login: 'google' | 'key'; secret: string } | { problem: string };
@@ -197,6 +201,22 @@ async function tokens(request: Request, env: Env, owner: Session) {
   }
   if (request.method === 'DELETE' && typeof body?.id === 'string') {
     await vault.removeToken(body.id);
+    return new Response(null, { status: 204 });
+  }
+  return new Response('bad request', { status: 400 });
+}
+
+/** git으로 잇는 기기 목록(GET), 만들기(POST), 끊기(DELETE). */
+async function devices(request: Request, env: Env, owner: Session) {
+  const vault = env.VAULT.getByName(vaultName(env));
+  if (request.method === 'GET') return Response.json(await vault.devices());
+  const body = await request.json<{ name?: unknown; id?: unknown }>().catch(() => null);
+  if (request.method === 'POST' && typeof body?.name === 'string') {
+    const name = cleanName(body.name);
+    return name ? Response.json({ key: await vault.addDevice(name, owner.name, owner.email ?? null) }, { headers: { 'Cache-Control': 'no-store' } }) : new Response('이름을 입력하세요', { status: 400 });
+  }
+  if (request.method === 'DELETE' && typeof body?.id === 'string') {
+    await vault.removeDevice(body.id);
     return new Response(null, { status: 204 });
   }
   return new Response('bad request', { status: 400 });

@@ -130,7 +130,7 @@ export class Backup {
     if (theirs === commit) return { commit, url };
     if (theirs && !history.has(theirs)) throw new BackupError('그 저장소의 main에 Vaultroom이 올리지 않은 글이 있습니다. 덮어쓰지 않았습니다. 빈 저장소를 새로 만들어 주세요');
 
-    const ids = missing(this.objects, history, theirs, commit);
+    const ids = missing(this.objects, history, theirs ? [theirs] : [], commit);
     const command = `${theirs ?? NO_COMMIT} ${commit} ${REF}\0 report-status agent=vaultroom\n`;
     const head = `${(command.length + 4).toString(16).padStart(4, '0')}${command}0000`;
     const { readable, writable } = new FixedLengthStream(head.length + packSize(this.objects, ids));

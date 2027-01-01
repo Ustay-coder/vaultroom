@@ -53,7 +53,7 @@ npm run dev
 | 준비 | 없음 | `GITHUB_TOKEN`과 `GITHUB_REPO` |
 | 원본이 있는 곳 | 내 Cloudflare 계정의 Durable Object | 내 GitHub 저장소 |
 | 꺼내기 | **설정**의 **문서 꺼내기**에서 `git clone`이나 ZIP | GitHub에서 바로 |
-| 밖에서 고친 글 합치기 | 아직 안 됨 | 옵시디언이나 Git에서 push하면 합침 |
+| 밖에서 고친 글 합치기 | [컴퓨터를 연결](#옵시디언과-동기화)하고 push하면 합침 | 옵시디언이나 Git에서 push하면 합침 |
 
 GitHub에 두려면 문서용 저장소를 이 코드 저장소와 따로 만듭니다. 조직 문서라면 비공개로 두세요. 막 만든 빈 저장소여도 됩니다. 처음 들어갈 때 숨김 파일 `.vaultroom`을 커밋해 브랜치를 만듭니다. 그 저장소 하나에만 접근하는 [세분화된 액세스 토큰](https://github.com/settings/personal-access-tokens/new)을 Contents 읽기와 쓰기 권한으로 만들어 `GITHUB_TOKEN`에 넣고, `GITHUB_REPO`에 `소유자/저장소`를 적습니다.
 
@@ -65,6 +65,15 @@ GitHub에 두려면 문서용 저장소를 이 코드 저장소와 따로 만듭
 
 - **ZIP 받기**는 지금 있는 모든 파일을 줍니다. 풀면 옵시디언에서 바로 열 수 있습니다.
 - **git 명령 만들기**는 `git clone` 명령을 줍니다. 고친 기록과 지운 글까지 들어 있는 평범한 Git 저장소를 받으므로, 다른 Git 서비스에 그대로 올릴 수 있습니다. 명령에 든 열쇠는 24시간 뒤 끝납니다. 그 안에는 받은 폴더에서 `git pull`로 새 글을 이어 받습니다.
+
+### 옵시디언과 동기화
+
+관리자의 **설정** > **내 컴퓨터와 동기화**에서 컴퓨터 이름을 적고 **연결하기**를 누르면 `git clone` 명령이 나옵니다. 받은 폴더를 옵시디언에서 열고, 평소처럼 `git pull`과 `git push`를 하면 됩니다. 커뮤니티 플러그인 [Git](https://github.com/Vinzent03/obsidian-git)으로 저절로 하게 할 수도 있습니다.
+
+- 올린 글은 열려 있는 화면에 곧 합쳐집니다. 웹에서 새 글을 썼으면 먼저 `git pull`을 해야 올릴 수 있어, 서로의 글을 덮어쓰지 않습니다.
+- 명령에 든 열쇠로 모든 문서를 읽고 고칠 수 있고, 연결을 끊을 때까지 쓸 수 있습니다. 열쇠는 받은 폴더의 `.git/config`에 남습니다. 컴퓨터를 잃어버리면 같은 화면에서 **연결 끊기**를 누르세요. 만든 사람이 관리자에서 빠져도 끊깁니다.
+- 아직 아무것도 쓰지 않은 사이트에는 쓰던 저장소를 기록까지 그대로 올릴 수 있습니다. 그 저장소에서 `git push --force <주소> main`을 실행합니다. 주소는 `git clone` 명령에 나온 것입니다.
+- `main` 브랜치만 받고, 서브모듈은 받지 않습니다. Cloudflare의 한도 때문에 한 번에 100MB까지 올릴 수 있습니다(무료와 Pro 요금제). 20MB가 넘는 파일을 고쳐 올리려면 받은 폴더에서 `git config core.bigFileThreshold 20m`을 한 번 실행하세요.
 
 ### 다른 Git 저장소로 자동 백업
 
@@ -191,6 +200,7 @@ push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문�
 | `src/worker/own.ts` | 문서를 Vaultroom에 직접 둘 때 읽고 저장합니다. |
 | `src/worker/gitstore.ts`, `objects.ts` | 문서와 기록을 Git 형식으로 보관하는 Durable Object입니다. |
 | `src/worker/export.ts` | `git clone`과 ZIP으로 꺼내는 요청에 답합니다. |
+| `src/worker/receive.ts` | 밖에서 `git push`로 올린 글을 확인합니다. |
 | `src/worker/backup.ts` | 바뀐 글을 다른 Git 저장소로 push합니다. |
 | `src/worker/mcp.ts` | 에이전트가 쓰는 MCP 서버입니다. 사람과 같은 편집 서버를 거쳐 문서를 고칩니다. |
 | `src/worker/search.ts` | 문서 내용을 Durable Object의 SQLite에 두고 검색합니다. 바뀐 문서만 다시 읽습니다. |

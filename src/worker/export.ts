@@ -6,8 +6,8 @@ import type { Entry } from './store.ts';
 export interface History {
   head: string;
   has(commit: string): boolean;
-  /** after 다음부터 to까지의 커밋. after가 null이면 처음부터. */
-  between(after: string | null, to: string): string[];
+  /** haves를 가진 쪽에 없는, want까지의 커밋을 앞선 것부터. edge는 그쪽이 가진 것 가운데 가장 가까운 커밋. */
+  missing(haves: string[], want: string): { commits: string[]; edge: string[] };
   rootOf(commit: string): string;
   latest(commits: string[]): string | null;
 }
@@ -15,38 +15,59 @@ export interface History {
 const SERVICE = 'git-upload-pack';
 /** 받는 쪽이 가진 커밋을 적어 보내는 요청의 크기. */
 const MAX_REQUEST = 1_000_000;
-const FLUSH = '0000';
-const line = (text: string) => `${(Buffer.byteLength(text) + 4).toString(16).padStart(4, '0')}${text}`;
+export const FLUSH = '0000';
+export const line = (text: string) => `${(Buffer.byteLength(text) + 4).toString(16).padStart(4, '0')}${text}`;
 
 /**
- * git clone과 git fetch에 답한다. 올리는 것(push)은 받지 않는다.
+ * git clone과 git fetch에 답한다.
  * https://git-scm.com/docs/http-protocol
  */
 export async function serveClone(request: Request, objects: Objects, history: History): Promise<Response> {
   const url = new URL(request.url);
-  const headers = { 'Cache-Control': 'no-store' };
   if (url.pathname.endsWith('/info/refs') && request.method === 'GET') {
-    if (url.searchParams.get('service') !== SERVICE) return new Response('읽기만 할 수 있습니다\n', { status: 403 });
     const { head } = history;
-    const body = [line(`# service=${SERVICE}\n`), FLUSH, line(`${head} HEAD\0symref=HEAD:refs/heads/main multi_ack_detailed agent=vaultroom\n`), line(`${head} refs/heads/main\n`), FLUSH].join('');
-    return new Response(body, { headers: { ...headers, 'Content-Type': `application/x-${SERVICE}-advertisement` } });
+    const can = 'symref=HEAD:refs/heads/main multi_ack_detailed side-band-64k agent=vaultroom';
+    return answerLines(SERVICE, 'advertisement', [line(`# service=${SERVICE}\n`), FLUSH, line(`${head} HEAD\0${can}\n`), line(`${head} refs/heads/main\n`), FLUSH]);
   }
   if (!url.pathname.endsWith(`/${SERVICE}`) || request.method !== 'POST' || !request.body) return new Response('not found\n', { status: 404 });
 
   const asked = await readLines(request);
   if (!asked) return new Response('bad request\n', { status: 400 });
-  const answer = (body: BodyInit) => new Response(body, { headers: { ...headers, 'Content-Type': `application/x-${SERVICE}-result` } });
   const ids = (word: string) => asked.flatMap((text) => (text.startsWith(`${word} `) ? [text.slice(word.length + 1, word.length + 41)] : []));
   const wants = ids('want');
-  if (!wants.length || wants.some((id) => !history.has(id))) return answer(line('ERR 없는 커밋입니다\n'));
-  const common = history.latest(ids('have').filter((id) => history.has(id)));
+  if (!wants.length || wants.some((id) => !history.has(id))) return answerLines(SERVICE, 'result', [line('ERR 없는 커밋입니다\n')]);
+  const haves = ids('have').filter((id) => history.has(id));
+  const common = history.latest(haves);
   const reply = line(common ? `ACK ${common}\n` : 'NAK\n');
+  const can = asked.find((text) => text.startsWith('want '))!.split(' ');
   if (!asked.includes('done')) {
-    // 기록이 한 줄이라 겹치는 커밋을 하나만 찾으면 더 물어볼 것이 없다.
-    const detailed = common && asked.some((text) => text.startsWith('want ') && text.includes('multi_ack_detailed'));
-    return answer(detailed ? [line(`ACK ${common} common\n`), line(`ACK ${common} ready\n`), line('NAK\n')].join('') : reply);
+    // 겹치는 커밋을 하나 찾으면 더 묻지 않게 한다. 덜 찾아도 이미 가진 것을 조금 더 보낼 뿐이다.
+    const detailed = common && can.includes('multi_ack_detailed');
+    return answerLines(SERVICE, 'result', detailed ? [line(`ACK ${common} common\n`), line(`ACK ${common} ready\n`), line('NAK\n')] : [reply]);
   }
-  return answer(streamOf(packOf(objects, missing(objects, history, common, history.latest(wants)!), reply)));
+  const missed = missing(objects, history, haves, history.latest(wants)!);
+  const pack = can.includes('side-band-64k') ? banded(reply, packOf(objects, missed, '')) : packOf(objects, missed, reply);
+  return new Response(streamOf(pack), { headers: { 'Cache-Control': 'no-store', 'Content-Type': `application/x-${SERVICE}-result` } });
+}
+
+export const answerLines = (service: string, kind: 'advertisement' | 'result', lines: string[]) =>
+  new Response(lines.join(''), { headers: { 'Cache-Control': 'no-store', 'Content-Type': `application/x-${service}-${kind}` } });
+
+/** 줄 하나에 담을 수 있는 크기. */
+const MAX_BAND = 65_515;
+
+/** 묶음을 1번 채널의 줄로 나눈다. 휴대폰 옵시디언의 Git처럼 이 방식만 읽는 프로그램이 있다. */
+function* banded(reply: string, pack: Iterable<Uint8Array>): Generator<Uint8Array> {
+  yield Buffer.from(reply);
+  for (const chunk of pack) {
+    const lines: Uint8Array[] = [];
+    for (let at = 0; at < chunk.length; at += MAX_BAND) {
+      const piece = chunk.subarray(at, at + MAX_BAND);
+      lines.push(Buffer.from(`${(piece.length + 5).toString(16).padStart(4, '0')}\x01`, 'latin1'), piece);
+    }
+    yield Buffer.concat(lines);
+  }
+  yield Buffer.from(FLUSH);
 }
 
 async function readLines(request: Request): Promise<string[] | null> {
@@ -73,8 +94,8 @@ export function readPackets(all: Buffer): string[] | null {
   return lines;
 }
 
-/** 받는 쪽에 없는 것. have까지의 커밋이 가리키는 것은 이미 있다. */
-export function missing(objects: Objects, history: History, have: string | null, want: string): [id: string, type: number][] {
+/** 받는 쪽에 없는 것. haves와 그 앞의 커밋이 가리키는 것은 이미 있다. */
+export function missing(objects: Objects, history: History, haves: string[], want: string): [id: string, type: number][] {
   const seen = new Set<string>();
   const found: [string, number][] = [];
   const walk = (tree: string, add: boolean) => {
@@ -89,8 +110,9 @@ export function missing(objects: Objects, history: History, have: string | null,
       }
     }
   };
-  if (have) walk(history.rootOf(have), false);
-  for (const commit of history.between(have, want)) {
+  const { commits, edge } = history.missing(haves, want);
+  for (const commit of edge) walk(history.rootOf(commit), false);
+  for (const commit of commits) {
     found.push([commit, COMMIT]);
     walk(history.rootOf(commit), true);
   }
