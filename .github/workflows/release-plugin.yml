@@ -21,7 +21,7 @@ jobs:
         run: test "$(node -p "require('./manifest.json').version")" = "$GITHUB_REF_NAME"
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run build:plugin
+      - run: npm run build
       - uses: actions/attest-build-provenance@v3
         with:
           subject-path: dist-plugin/*

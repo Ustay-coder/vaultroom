@@ -109,7 +109,7 @@ Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지�
 
 옵시디언 플러그인이 볼트의 문서와 첨부 파일을 Vaultroom으로 복사합니다. 볼트의 파일은 바뀌지 않습니다.
 
-1. 플러그인을 설치합니다. 아직 옵시디언의 플러그인 목록에 없어서 직접 넣어야 합니다. `npm ci`와 `npm run build:plugin`을 실행하고, `dist-plugin`의 파일 세 개를 볼트의 `.obsidian/plugins/vaultroom`에 넣은 뒤, 옵시디언의 커뮤니티 플러그인 설정에서 Vaultroom을 켭니다.
+1. 플러그인을 설치합니다. 아직 옵시디언의 플러그인 목록에 없어서 직접 넣어야 합니다. [최신 릴리스](https://github.com/Ustay-coder/vaultroom/releases/latest)에서 `main.js`, `manifest.json`, `styles.css`를 내려받아 볼트의 `.obsidian/plugins/vaultroom`에 넣은 뒤, 옵시디언의 커뮤니티 플러그인 설정에서 Vaultroom을 켭니다.
 2. Vaultroom에서 **옵시디언에서 가져오기**를 누르고 **옵시디언 열기**를 누릅니다. 구글 로그인을 쓰면 관리자에게만 보입니다.
 3. 옵시디언에 나온 창에서 보낼 곳과 파일 수를 확인하고 **옮기기**를 누릅니다.
 
