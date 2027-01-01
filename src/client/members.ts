@@ -1,11 +1,11 @@
 import type { MemberList } from '../shared/protocol.ts';
 import { confirmButton } from './confirm.ts';
+import { addPanel } from './settings.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
-/** 들어올 수 있는 사람을 추가하고 빼는 창. 관리자에게만 보인다. */
+/** 들어올 수 있는 사람을 추가하고 빼는 설정. 관리자에게만 보인다. */
 export function setupMembers() {
-  const dialog = $<HTMLDialogElement>('#members-dialog');
   const form = $<HTMLFormElement>('#members-form');
   const input = $<HTMLInputElement>('#member-email');
   const submit = form.querySelector('button')!;
@@ -38,14 +38,11 @@ export function setupMembers() {
     );
   };
 
-  $('#members').hidden = false;
-  $('#members').onclick = () => {
+  addPanel('members', () => {
     error.textContent = note.textContent = '';
-    form.reset();
-    dialog.showModal();
     void refresh();
-  };
-  $('#members-close').onclick = () => dialog.close();
+  });
+  $('#settings-dialog').addEventListener('close', () => form.reset());
   form.onsubmit = async (event) => {
     event.preventDefault();
     error.textContent = note.textContent = '';

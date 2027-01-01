@@ -1,3 +1,4 @@
+import type { Page } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
@@ -40,4 +41,10 @@ export async function startApp(vars: Record<string, string>, data = mkdtempSync(
         process.kill(-child.pid!, 'SIGKILL');
       }),
   };
+}
+
+/** 사이드바의 설정을 열고 메뉴 하나를 누른다. */
+export async function openSetting(page: Page, name: string) {
+  await page.getByRole('button', { name: '설정', exact: true }).click();
+  await page.getByRole('button', { name, exact: true }).click();
 }

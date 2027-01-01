@@ -26,8 +26,6 @@ body { margin: 0; }
 #login h1 { margin: 0; font-size: 24px; }
 #key-login { display: grid; gap: 16px; }
 #login .btn { height: 40px; }
-#deleted, #agents, #import, #members, #logout { display: flex; justify-content: flex-start; padding: 0 8px; color: var(--quiet); font-weight: 400; }
-#deleted { margin-top: 20px; }
 /* 접속한 사람이나 저장 글이 바뀌어도 단추가 움직이지 않게, 늘어나고 줄어드는 것은 모두 #about 안에 둔다. */
 #app > header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
 #app > header > button { flex: none; }
@@ -78,13 +76,18 @@ body { margin: 0; }
 #app { display: grid; grid-template: auto 1fr / 260px minmax(0, 1fr); min-height: 100dvh; }
 #app > header { grid-column: 1 / -1; }
 #menu { display: none; }
-#sidebar { position: sticky; top: var(--header, 59px); height: calc(100dvh - var(--header, 59px)); overflow-y: auto; padding: 16px 12px; border-right: 1px solid var(--line); font-size: 15px; }
+#sidebar { position: sticky; top: var(--header, 59px); height: calc(100dvh - var(--header, 59px)); display: flex; flex-direction: column; padding: 16px 12px 0; border-right: 1px solid var(--line); font-size: 15px; }
+#sidebar > * { flex: none; }
 #search, #create { width: 100%; }
 #search { justify-content: space-between; margin-bottom: 8px; color: var(--quiet); font-weight: 400; }
 #search kbd { font: inherit; font-size: 13px; }
 #list-note { margin: 8px 4px; color: var(--quiet); font-size: 13px; }
 #list-note.problem { padding: 10px 12px; border-radius: 8px; background: var(--notice); color: var(--ink); }
 #list-note:empty, #name-error:empty, #delete-error:empty, #name-help:empty, #folder-note:empty { display: none; }
+/* 목록만 밀리고 검색, 새 문서, 설정은 늘 보인다. 초점 테두리가 잘리지 않게 여백을 둔다. */
+#sidebar > #tree { flex: 1 1 0; min-height: 0; margin: 4px -12px 0; padding: 4px 12px; overflow-y: auto; overscroll-behavior: contain; }
+#settings { justify-content: flex-start; height: 48px; margin: 0 -12px; padding: 0 20px; border: 0; border-top: 1px solid var(--line); border-radius: 0; font-weight: 400; }
+#settings:focus-visible { outline-offset: -2px; }
 #tree ul { list-style: none; margin: 0; padding: 0; }
 #tree ul ul { padding-left: 14px; }
 #tree a, #tree summary { display: block; padding: 5px 8px; border-radius: 6px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
@@ -101,8 +104,8 @@ body { margin: 0; }
 #empty { margin: 20vh auto; padding: 0 20px; text-align: center; color: var(--quiet); }
 #first { display: grid; justify-items: center; gap: 12px; margin: 20vh auto; padding: 0 20px; }
 #first h2 { margin: 0 0 8px; font-size: 20px; }
-#import-dialog ol { display: grid; gap: 10px; margin: 0; padding-left: 20px; list-style: decimal; word-break: keep-all; }
-#import-dialog a { color: var(--brand); text-decoration: underline; }
+#import-panel ol { display: grid; gap: 10px; margin: 0; padding-left: 20px; list-style: decimal; word-break: keep-all; }
+#import-panel a { color: var(--brand); text-decoration: underline; }
 #import-error:empty, #import-note:empty { display: none; }
 #folder-note { display: grid; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--notice); font-size: 14px; overflow-wrap: anywhere; }
 #folder-note p { color: inherit; }
@@ -118,6 +121,23 @@ body { margin: 0; }
 #members-note:empty, #members-domain:empty { display: none; }
 #deleted-list span, #members-list span { min-width: 0; overflow-wrap: anywhere; }
 #deleted-list small, #members-list small { display: block; color: var(--quiet); }
+#settings-dialog > div { display: grid; grid-template: auto minmax(0, 1fr) / 236px minmax(0, 1fr); gap: 0; width: 820px; max-width: calc(100% - 2rem); height: 540px; padding: 0; overflow: hidden; }
+#settings-dialog > div > header { padding: 20px 20px 12px; }
+#settings-dialog > div > header, #settings-menu { background: color-mix(in srgb, var(--hover) 45%, var(--page)); border-right: 1px solid var(--line); }
+#settings-title { font-size: 18px; font-weight: 600; }
+#settings-back { display: none; }
+#settings-close { position: absolute; top: 14px; right: 16px; z-index: 2; }
+#settings-close span { display: none; }
+#settings-menu { display: flex; flex-direction: column; gap: 2px; padding: 0 12px 12px; overflow-y: auto; }
+#settings-menu .btn:not(:hover, [aria-current]) { background: none; }
+#settings-menu .btn { flex: none; justify-content: flex-start; gap: 10px; height: 38px; padding: 0 10px; font-weight: 400; }
+#settings-menu [aria-current] { background: var(--accent); font-weight: 600; }
+#settings-menu #logout { margin-top: auto; color: var(--quiet); }
+#settings-dialog .panel { grid-area: 1 / 2 / 3; margin: 0; padding: 22px 28px; scroll-padding-top: 64px; gap: 14px; overscroll-behavior: contain; }
+/* 내용을 내려도 닫기 단추 밑으로 글이 지나가지 않게 제목 줄을 붙여 둔다. */
+.panel > h2 { position: sticky; top: -22px; z-index: 1; margin: -22px -28px 0; padding: 22px 72px 8px 28px; background: var(--popover); font-size: 18px; font-weight: 600; line-height: 1.3; }
+.panel > h2:focus { outline: none; }
+#import-open { justify-self: start; }
 #agent-token { display: grid; gap: 8px; min-width: 0; }
 #agent-setup { display: grid; gap: 16px; min-width: 0; }
 .copy { display: grid; gap: 6px; min-width: 0; }
@@ -154,11 +174,28 @@ mark { background: none; color: var(--brand); font-weight: 600; }
   #people { display: none; }
   #count { display: block; flex: none; color: var(--quiet); font-size: 13px; line-height: 20px; }
   /* 본문을 내린 자리에서도 보이도록 위쪽 줄에 붙여 본문 위에 띄운다. */
-  #sidebar { display: none; position: fixed; inset: var(--header, 59px) 0 auto; z-index: 2; height: auto; max-height: calc((100dvh - var(--header, 59px)) * 0.8); overscroll-behavior: contain; border-right: 0; border-radius: 0 0 12px 12px; background: var(--page); }
-  #app.menu-open #sidebar { display: block; }
+  #sidebar { display: none; position: fixed; inset: var(--header, 59px) 0 auto; z-index: 2; height: auto; max-height: max(80dvh - var(--header, 59px), min(440px, 100dvh - var(--header, 59px))); overscroll-behavior: contain; border-right: 0; border-radius: 0 0 12px 12px; background: var(--page); }
+  #app.menu-open #sidebar { display: flex; }
+  #sidebar > #tree { flex-basis: auto; }
   /* 목록 밖을 눌러 닫을 때 본문의 링크나 체크 칸이 함께 눌리거나 커서가 놓이지 않게 가린다. */
   #app.menu-open::after { content: ''; position: fixed; inset: 0; z-index: 1; background: rgb(0 0 0 / 0.35); }
   #app.menu-open #content { user-select: none; }
+  /* 설정은 화면을 다 쓰고, 메뉴와 고른 내용을 번갈아 보여 준다. */
+  #settings-dialog > div { inset: 0; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); width: 100%; max-width: none; height: 100%; max-height: none; translate: none; border-radius: 0; }
+  #settings-dialog > div > header { flex-direction: row; align-items: center; min-height: 56px; padding: 0 8px; border-right: 0; border-bottom: 1px solid var(--line); background: none; }
+  #settings-title { padding: 0 8px; }
+  #settings-close { position: static; margin-left: auto; }
+  #settings-close span { display: inline; }
+  #settings-close svg { display: none; }
+  #settings-menu { gap: 0; padding: 8px 12px; border-right: 0; background: none; }
+  #settings-menu .btn { height: 52px; font-size: 16px; }
+  #settings-menu .btn:not(#logout)::after { content: ''; width: 7px; height: 7px; margin: 0 4px 0 auto; border: solid var(--quiet); border-width: 1.5px 1.5px 0 0; rotate: 45deg; }
+  #settings-menu [aria-current] { background: none; font-weight: 400; }
+  #settings-menu #logout { margin-top: 16px; border-top: 1px solid var(--line); border-radius: 0; }
+  #settings-dialog .panel { grid-area: 2 / 1; padding: 18px 16px; scroll-padding-top: 0; }
+  .panel > h2 { position: static; margin: 0; padding: 0; }
+  #settings-dialog[data-view='menu'] .panel, #settings-dialog[data-view='panel'] :is(#settings-menu, #settings-title) { display: none; }
+  #settings-dialog[data-view='panel'] #settings-back { display: inline-flex; }
 }
 /* 늦게 채워져도 본문이 밀리지 않게 한 줄을 비워 둔다. */
 #edited { max-width: 760px; min-height: 1.5em; margin: 16px auto 0; padding: 0 26px; color: var(--quiet); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }

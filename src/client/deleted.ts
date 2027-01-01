@@ -3,12 +3,12 @@ import { folderOf, titleOf } from '../shared/path.ts';
 import { ago } from '../shared/time.ts';
 import { smallButton } from './button.ts';
 import { docUrl } from './docs.ts';
+import { addPanel } from './settings.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
-/** 지운 문서를 보고 되살리는 창. top은 웹에 보여 주는 맨 위 폴더. */
+/** 지운 문서를 보고 되살리는 설정. top은 웹에 보여 주는 맨 위 폴더. */
 export function setupDeleted(top: string) {
-  const dialog = $<HTMLDialogElement>('#deleted-dialog');
   const list = $('#deleted-list');
   const error = $('#deleted-error');
   const note = $('#deleted-note');
@@ -40,21 +40,19 @@ export function setupDeleted(top: string) {
   };
 
   let asked = 0;
-  $('#deleted').onclick = async () => {
+  addPanel('deleted', async () => {
     const turn = ++asked;
     error.textContent = '';
     note.textContent = '지운 문서를 찾는 중입니다.';
     $('#deleted-more').hidden = true;
     list.replaceChildren();
-    dialog.showModal();
     const res = await fetch('/api/deleted').catch(() => null);
     const found = res?.ok ? ((await res.json()) as DeletedDocs) : null;
-    if (turn !== asked) return; // 그사이 창을 닫고 다시 열었다.
+    if (turn !== asked) return; // 그사이 다시 열었다.
     note.textContent = '';
     if (!found) return void (await fail(res));
     if (!found.docs.length) note.textContent = found.more ? '최근에 지운 문서가 없습니다.' : '지운 문서가 없습니다.';
     list.replaceChildren(...found.docs.map(row));
     $('#deleted-more').hidden = !found.more;
-  };
-  $('#deleted-close').onclick = () => dialog.close();
+  });
 }

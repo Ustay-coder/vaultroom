@@ -2,7 +2,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { ACCESS_KEY, startApp } from './app.ts';
+import { ACCESS_KEY, openSetting, startApp } from './app.ts';
 import { startFakeGitHub } from './fake-github.ts';
 
 const system = '/usr/bin/google-chrome';
@@ -31,7 +31,7 @@ beforeAll(async () => {
   await page.getByRole('button', { name: '들어가기' }).click();
   await page.getByLabel('문서 내용').waitFor();
 
-  await page.getByRole('button', { name: '에이전트 연결' }).click();
+  await openSetting(page, '에이전트 연결');
   await page.getByLabel('에이전트 이름').fill('정리봇');
   await page.getByRole('button', { name: '토큰 만들기' }).click();
   await page.getByText('정리봇 (지안').waitFor();
@@ -126,11 +126,11 @@ test('좁은 화면에서도 명령이 잘리지 않고, 복사가 막히면 글
   await phone.getByLabel('접속 키').fill(ACCESS_KEY);
   await phone.getByRole('button', { name: '들어가기' }).click();
   await phone.getByRole('button', { name: '문서 목록' }).click();
-  await phone.getByRole('button', { name: '에이전트 연결' }).click();
+  await openSetting(phone, '에이전트 연결');
   await phone.getByLabel('에이전트 이름').fill('휴대폰봇');
   await phone.getByRole('button', { name: '토큰 만들기' }).click();
   await phone.getByRole('button', { name: '명령 복사' }).waitFor();
-  expect(await phone.locator('#agents-dialog > div, #agents-dialog section, #agents-dialog pre').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
+  expect(await phone.locator('#settings-dialog > div, #agents-panel, #agents-panel section, #agents-panel pre').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
   await phone.getByRole('button', { name: '명령 복사' }).click();
   await phone.getByText('복사하지 못했습니다').waitFor();
   expect(await phone.evaluate<string>('getSelection().toString()')).toMatch(/^claude mcp add .* --header "Authorization: Bearer vr_\S+"$/);
@@ -146,7 +146,7 @@ test('토큰이 없거나 끊은 토큰으로는 접속할 수 없다', async ()
   expect((await fetch(`${app.url}/api/tokens`)).status).toBe(401);
   expect((await fetch(`${app.url}/api/docs`, { headers: { Authorization: `Bearer ${token}` } })).status).toBe(401);
 
-  await page.getByRole('button', { name: '에이전트 연결' }).click();
+  await openSetting(page, '에이전트 연결');
   expect(await page.getByLabel('연결 방법').count()).toBe(1);
   expect(await page.getByLabel('연결 방법').isVisible()).toBe(false);
   await page.getByRole('button', { name: '정리봇 연결 끊기' }).click();

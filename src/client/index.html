@@ -55,11 +55,7 @@
         <button id="create" class="btn" data-variant="outline" type="button">새 문서</button>
         <p id="list-note" role="status"></p>
         <div id="tree"></div>
-        <button id="deleted" class="btn" data-variant="ghost" data-size="sm" type="button">지운 문서</button>
-        <button id="agents" class="btn" data-variant="ghost" data-size="sm" type="button">에이전트 연결</button>
-        <button id="import" class="btn" data-variant="ghost" data-size="sm" type="button" hidden>옵시디언에서 가져오기</button>
-        <button id="members" class="btn" data-variant="ghost" data-size="sm" type="button" hidden>구성원 관리</button>
-        <button id="logout" class="btn" data-variant="ghost" data-size="sm" type="button">로그아웃</button>
+        <button id="settings" class="btn" data-variant="ghost" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>설정</button>
       </nav>
       <div id="content">
         <section id="removed" class="notice" role="alert" hidden>
@@ -129,7 +125,7 @@
       <form method="dialog">
         <header>
           <h2 id="delete-title"></h2>
-          <p id="delete-help">모든 사람의 목록에서 사라지고, 다른 문서에 있는 이 문서의 링크는 끊어집니다. 잘못 지웠으면 목록 아래의 '지운 문서'에서 되살릴 수 있습니다.</p>
+          <p id="delete-help">모든 사람의 목록에서 사라지고, 다른 문서에 있는 이 문서의 링크는 끊어집니다. 잘못 지웠으면 '설정'의 '지운 문서'에서 되살릴 수 있습니다.</p>
           <p id="delete-error" role="alert"></p>
         </header>
         <footer>
@@ -138,28 +134,23 @@
         </footer>
       </form>
     </dialog>
-    <dialog id="deleted-dialog" class="dialog wide" aria-labelledby="deleted-title">
+    <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title" data-view="menu">
       <div>
         <header>
-          <h2 id="deleted-title">지운 문서</h2>
-          <p>되살리면 지우기 바로 전 내용으로 원래 폴더에 돌아오고, 모든 사람의 목록에 다시 나타납니다.</p>
+          <h2 id="settings-title">설정</h2>
+          <button id="settings-back" class="btn" data-variant="ghost" type="button" aria-label="설정 메뉴로 돌아가기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>설정</button>
+          <button id="settings-close" class="btn" data-variant="ghost" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg><span>닫기</span></button>
         </header>
-        <section>
-          <p id="deleted-error" role="alert"></p>
-          <p id="deleted-note" role="status"></p>
-          <ul id="deleted-list" aria-label="되살릴 수 있는 문서"></ul>
-          <p id="deleted-more" hidden>오래된 기록은 다 살펴보지 못했습니다. 여기에 없는 문서는 GitHub 저장소 기록에서 찾을 수 있습니다.</p>
-        </section>
-        <footer><button id="deleted-close" class="btn" data-variant="outline" type="button">닫기</button></footer>
-      </div>
-    </dialog>
-    <dialog id="agents-dialog" class="dialog wide" aria-labelledby="agents-title">
-      <div>
-        <header>
-          <h2 id="agents-title">에이전트 연결</h2>
+        <nav id="settings-menu" aria-label="설정 메뉴">
+          <button id="agents" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13v1M15 13v1" /></svg>에이전트 연결</button>
+          <button id="members" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-4 3-6 6.5-6s5.9 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3.2 2.7 3.5 5.5" /></svg>구성원 관리</button>
+          <button id="import" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>옵시디언에서 가져오기</button>
+          <button id="deleted" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>지운 문서</button>
+          <button id="logout" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></svg>로그아웃</button>
+        </nav>
+        <section id="agents-panel" class="panel" aria-labelledby="agents-title" hidden>
+          <h2 id="agents-title" tabindex="-1">에이전트 연결</h2>
           <p>Claude Code나 Codex가 이 문서들을 찾고, 읽고, 고칠 수 있게 합니다. 에이전트마다 토큰을 따로 만드세요.</p>
-        </header>
-        <section>
           <ul id="agents-list" aria-label="연결된 에이전트"></ul>
           <form id="agents-form">
             <div class="field">
@@ -174,16 +165,9 @@
             <div id="agent-setup"></div>
           </section>
         </section>
-        <footer><button id="agents-close" class="btn" data-variant="outline" type="button">닫기</button></footer>
-      </div>
-    </dialog>
-    <dialog id="members-dialog" class="dialog wide" aria-labelledby="members-title">
-      <div>
-        <header>
-          <h2 id="members-title">구성원 관리</h2>
+        <section id="members-panel" class="panel" aria-labelledby="members-title" hidden>
+          <h2 id="members-title" tabindex="-1">구성원 관리</h2>
           <p>여기 있는 사람은 구글 계정으로 들어와 모든 문서를 보고, 고치고, 지울 수 있습니다. 빼면 바로 들어올 수 없습니다.</p>
-        </header>
-        <section>
           <p id="members-domain"></p>
           <ul id="members-list" aria-label="들어올 수 있는 사람"></ul>
           <form id="members-form">
@@ -197,16 +181,9 @@
           <p id="members-error" role="alert"></p>
           <p id="members-note" role="status"></p>
         </section>
-        <footer><button id="members-close" class="btn" data-variant="outline" type="button">닫기</button></footer>
-      </div>
-    </dialog>
-    <dialog id="import-dialog" class="dialog" aria-labelledby="import-title">
-      <div>
-        <header>
-          <h2 id="import-title">옵시디언에서 가져오기</h2>
+        <section id="import-panel" class="panel" aria-labelledby="import-title" hidden>
+          <h2 id="import-title" tabindex="-1">옵시디언에서 가져오기</h2>
           <p>볼트의 문서와 첨부 파일을 복사합니다. 여기에 이미 있는 글은 덮어쓰지 않습니다.</p>
-        </header>
-        <section>
           <ol>
             <li>옵시디언에 Vaultroom 플러그인이 없으면 먼저 설치하고 켜세요. <a href="https://github.com/Ustay-coder/vaultroom#옵시디언-볼트-옮기기" target="_blank" rel="noreferrer">설치 방법</a></li>
             <li>가져올 볼트를 옵시디언에서 여세요.</li>
@@ -214,11 +191,16 @@
           </ol>
           <p id="import-error" role="alert"></p>
           <p id="import-note" role="status"></p>
-        </section>
-        <footer>
-          <button id="import-close" class="btn" data-variant="outline" type="button">닫기</button>
           <button id="import-open" class="btn" type="button">옵시디언 열기</button>
-        </footer>
+        </section>
+        <section id="deleted-panel" class="panel" aria-labelledby="deleted-title" hidden>
+          <h2 id="deleted-title" tabindex="-1">지운 문서</h2>
+          <p>되살리면 지우기 바로 전 내용으로 원래 폴더에 돌아오고, 모든 사람의 목록에 다시 나타납니다.</p>
+          <p id="deleted-error" role="alert"></p>
+          <p id="deleted-note" role="status"></p>
+          <ul id="deleted-list" aria-label="되살릴 수 있는 문서"></ul>
+          <p id="deleted-more" hidden>오래된 기록은 다 살펴보지 못했습니다. 여기에 없는 문서는 GitHub 저장소 기록에서 찾을 수 있습니다.</p>
+        </section>
       </div>
     </dialog>
     <dialog id="search-dialog" class="command-dialog" aria-label="문서 검색">

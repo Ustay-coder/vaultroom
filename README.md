@@ -17,7 +17,7 @@ Vaultroom is an open-source, self-hosted space where several people edit an Obsi
 - 목록은 지금 연 문서의 폴더만 펼쳐 보여 줍니다. 펼친 폴더와 보던 위치는 탭을 닫을 때까지 기억합니다.
 - 폴더 이름 옆의 ✎로 폴더의 이름과 위치를 바꿉니다. 안에 있는 파일과 링크를 커밋 하나로 옮기고, 옛 주소로 들어와도 옮긴 문서가 열립니다.
 - 이름 바꾸기와 삭제는 오른쪽 위 더보기(⋯)에 있습니다. 휴대폰에서는 **지금 저장**과 접속한 사람의 이름도 거기에 있습니다.
-- 문서를 삭제하고 되살립니다. 목록 아래의 **지운 문서**에 누가 언제 지웠는지 나오고, **되살리기**를 누르면 지우기 바로 전 내용으로 원래 폴더에 돌아옵니다. 옵시디언이나 Git에서 지운 문서도 나옵니다.
+- 문서를 삭제하고 되살립니다. **설정**의 **지운 문서**에 누가 언제 지웠는지 나오고, **되살리기**를 누르면 지우기 바로 전 내용으로 원래 폴더에 돌아옵니다. 옵시디언이나 Git에서 지운 문서도 나옵니다.
 - 목록에서 Tab과 Shift Tab으로 항목의 단계를 바꿉니다. 키보드로 편집기 밖으로 나가려면 Esc를 누르고 바로 Tab을 누릅니다.
 - 링크를 누르면 그 문서의 그 자리로 이동하고, `![[그림.png]]`는 그림으로 보입니다. 커서가 있는 줄의 링크는 ⌘나 Ctrl을 누른 채 누릅니다.
 - `[[`를 치면 이을 문서의 후보가 나옵니다. 없는 이름이면 새 문서로 잇습니다. 본문 위의 단추로도 할 일, 링크, 그림을 넣고, 여러 줄을 고르고 **할 일 넣기**를 누르면 그 줄들이 할 일이 됩니다.
@@ -71,13 +71,13 @@ npm run dev
 | 회사 계정 | `GOOGLE_DOMAIN`의 Google Workspace가 관리하는 계정 모두 | 할 수 없음 |
 | 추가한 구성원 | 사이트의 **구성원 관리** | 할 수 없음 |
 
-관리자는 왼쪽 아래 **구성원 관리**에서 다시 배포하지 않고 사람을 추가하고 뺍니다. 빼면 열어 둔 화면이 바로 끊기고, 그 사람이 만든 에이전트 토큰도 없어집니다. 관리자를 바꾸려면 `GOOGLE_EMAILS`를 고치고 다시 배포합니다.
+관리자는 왼쪽 아래 **설정**의 **구성원 관리**에서 다시 배포하지 않고 사람을 추가하고 뺍니다. 빼면 열어 둔 화면이 바로 끊기고, 그 사람이 만든 에이전트 토큰도 없어집니다. 관리자를 바꾸려면 `GOOGLE_EMAILS`를 고치고 다시 배포합니다.
 
 로그인은 7일 동안 유지되므로, 회사에서 Workspace 계정을 막아도 그 전에 로그인한 화면은 최대 7일 동안 쓸 수 있습니다. 바로 막으려면 `SESSION_SECRET`을 바꾸고 다시 배포합니다.
 
 ## 에이전트 연결하기
 
-왼쪽 아래 **에이전트 연결**에서 토큰을 만들면 Claude Code와 Codex에 넣을 설정이 복사 버튼과 함께 나옵니다. 다른 MCP 클라이언트는 주소 `/mcp`와 헤더 `Authorization: Bearer 토큰`을 쓰면 됩니다.
+왼쪽 아래 **설정**의 **에이전트 연결**에서 토큰을 만들면 Claude Code와 Codex에 넣을 설정이 복사 버튼과 함께 나옵니다. 다른 MCP 클라이언트는 주소 `/mcp`와 헤더 `Authorization: Bearer 토큰`을 쓰면 됩니다.
 
 클라우드에서 도는 Claude Code는 저장소의 `.mcp.json`을 읽습니다. 파일에는 주소만 적습니다.
 
@@ -112,7 +112,7 @@ Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지�
 옵시디언 플러그인이 볼트의 문서와 첨부 파일을 Vaultroom으로 복사합니다. 볼트의 파일은 바뀌지 않습니다.
 
 1. 옵시디언의 커뮤니티 플러그인에서 Vaultroom을 찾아 설치하고 켭니다. 목록에 나오지 않으면 직접 넣습니다. [최신 릴리스](https://github.com/Ustay-coder/vaultroom/releases/latest)에서 `main.js`, `manifest.json`, `styles.css`를 내려받아 볼트의 `.obsidian/plugins/vaultroom`에 넣은 뒤, 옵시디언의 커뮤니티 플러그인 설정에서 Vaultroom을 켭니다.
-2. Vaultroom에서 **옵시디언에서 가져오기**를 누르고 **옵시디언 열기**를 누릅니다. 구글 로그인을 쓰면 관리자에게만 보입니다.
+2. Vaultroom의 **설정**에서 **옵시디언에서 가져오기**를 누르고 **옵시디언 열기**를 누릅니다. 구글 로그인을 쓰면 관리자에게만 보입니다.
 3. 옵시디언에 나온 창에서 보낼 곳과 파일 수를 확인하고 **옮기기**를 누릅니다.
 
 - 도중에 멈추면 다시 옮길 때 남은 파일만 보냅니다. 다 보내기 전에는 웹에 아무것도 나오지 않습니다.
@@ -125,7 +125,7 @@ Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지�
 
 The plugin copies your vault to a [Vaultroom](https://github.com/Ustay-coder/vaultroom) site that you or your team host. It is a one-time copy that you can repeat, not a continuous sync. The plugin's interface is in Korean.
 
-To use it, open your Vaultroom site, choose **옵시디언에서 가져오기** (Import from Obsidian), and confirm in the window that opens in Obsidian.
+To use it, open your Vaultroom site, choose **설정** (Settings), then **옵시디언에서 가져오기** (Import from Obsidian), and confirm in the window that opens in Obsidian.
 
 - **Account:** you need access to a Vaultroom site. If the site uses Google sign-in, you must be an administrator of it.
 - **Network use:** after you press **옮기기** (Move), the plugin sends your notes and attachments to the Vaultroom site shown in that window, which stores them in the site's GitHub repository. It contacts no other service and collects no telemetry.
