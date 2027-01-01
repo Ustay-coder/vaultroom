@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
-import { RemoteError, type RemoteDoc, type RemoteFile, type SaveRequest } from '../src/worker/github.ts';
+import { RemoteError, type RemoteDoc, type RemoteFile, type SaveRequest } from '../src/worker/store.ts';
 import type { OverlapSide } from '../src/shared/protocol.ts';
 import { findRange } from '../src/shared/range.ts';
 import { initialSyncState, restoreRemoved, syncDoc, type SyncState } from '../src/worker/sync.ts';

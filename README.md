@@ -152,7 +152,9 @@ push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문�
 | `src/worker/room.ts` | 문서마다 하나씩 생기는 편집 서버(Cloudflare Durable Object). Yjs로 입력을 합칩니다. |
 | `src/worker/sync.ts` | 편집 중인 문서와 저장소를 맞춥니다. 중간에 꺼져도 다시 실행하면 이어집니다. |
 | `src/worker/vault.ts` | 문서 목록, 만들기, 이름 바꾸기를 맡습니다. 이름이 바뀌어도 같은 편집 서버로 연결합니다. |
-| `src/worker/repo.ts` | 파일 목록을 읽고, 이동과 링크 수정을 커밋 하나로 올립니다. 지운 문서를 기록에서 찾아 되살립니다. |
+| `src/worker/store.ts` | 문서 원본을 두는 곳의 공통 규격입니다. 어느 저장소를 쓸지는 `site.ts`에서 정합니다. |
+| `src/worker/github.ts` | GitHub에서 문서 하나를 읽고 저장합니다. |
+| `src/worker/repo.ts` | GitHub에서 파일 목록을 읽고, 이동과 링크 수정을 커밋 하나로 올립니다. 지운 문서를 기록에서 찾아 되살립니다. |
 | `src/worker/mcp.ts` | 에이전트가 쓰는 MCP 서버입니다. 사람과 같은 편집 서버를 거쳐 문서를 고칩니다. |
 | `src/worker/search.ts` | 문서 내용을 Durable Object의 SQLite에 두고 검색합니다. 바뀐 문서만 다시 읽습니다. |
 | `src/plugin/` | 옵시디언 플러그인입니다. 볼트를 읽어 Git 묶음으로 나눠 보냅니다. |

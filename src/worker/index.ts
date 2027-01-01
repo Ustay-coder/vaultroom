@@ -1,5 +1,4 @@
 import { folderPrefix, isDocPath, isFilePath, isInside, MAX_IMAGE_BYTES } from '../shared/path.ts';
-import { configOf, githubFetch } from './github.ts';
 import { cleanName, finishLogin, startLogin } from './google.ts';
 import { admins, companyDomain, roleOf, type Role } from './members.ts';
 import { keyMatches, readSession, SESSION_COOKIE, sessionCookie, type Session } from './session.ts';
@@ -7,7 +6,9 @@ import type { MemberList } from '../shared/protocol.ts';
 import { serveImport } from './import.ts';
 import { serveMcp } from './mcp.ts';
 import type { DocRoom } from './room.ts';
-import { roomName, vaultName, type Vault } from './vault.ts';
+import { openStore, roomName, storeLabel, storeProblem, vaultName } from './site.ts';
+import { RemoteError } from './store.ts';
+import type { Vault } from './vault.ts';
 
 export { DocRoom } from './room.ts';
 export { Vault } from './vault.ts';
@@ -73,7 +74,7 @@ export default {
     if (url.pathname === '/api/session') {
       // 기본 문서를 옮겼어도 첫 화면에서 열리게 지금 경로로 알려 준다.
       const defaultDoc = await env.VAULT.getByName(vaultName(env)).currentPath(env.DEFAULT_DOC);
-      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? env.GITHUB_REPO : null, mac: /Mac|iPhone|iPad/.test(request.headers.get('user-agent') ?? '') });
+      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? storeLabel(env) : null, mac: /Mac|iPhone|iPad/.test(request.headers.get('user-agent') ?? '') });
     }
     if (url.pathname === '/api/members') return role === 'admin' ? members(request, env, name) : new Response('관리자만 볼 수 있습니다', { status: 403 });
     if (url.pathname === '/api/import-code' && request.method === 'POST') {
@@ -98,7 +99,8 @@ type Setup = { login: 'google' | 'key'; secret: string } | { problem: string };
 
 /** 설정이 하나라도 빠지면 느슨하게 여는 대신 아무도 들어오지 못하게 한다. */
 function readSetup(env: Env): Setup {
-  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return { problem: 'GITHUB_TOKEN과 GITHUB_REPO를 설정하세요' };
+  const problem = storeProblem(env);
+  if (problem) return { problem };
   if (env.GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_SECRET || env.GOOGLE_DOMAIN || env.GOOGLE_EMAILS) {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !(env.GOOGLE_DOMAIN || env.GOOGLE_EMAILS) || (env.SESSION_SECRET?.length ?? 0) < 32) {
       return { problem: 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_DOMAIN(또는 GOOGLE_EMAILS), 32자 이상의 SESSION_SECRET을 모두 설정하세요' };
@@ -211,17 +213,14 @@ const TYPES: Record<string, string> = {
 async function file(env: Env, url: URL) {
   const path = decodePath(url.pathname.slice('/api/files/'.length));
   if (path === null || !isFilePath(path) || !isInside(path, env.VAULT_FOLDER)) return new Response('bad path', { status: 400 });
-  const encoded = path.split('/').map(encodeURIComponent).join('/');
-  let res: Response;
+  let body: ReadableStream | null;
   try {
-    res = await githubFetch(configOf(env), `/repos/${env.GITHUB_REPO}/contents/${encoded}?ref=${encodeURIComponent(env.GITHUB_BRANCH)}`, {
-      headers: { Accept: 'application/vnd.github.raw+json' },
-      signal: AbortSignal.timeout(60_000),
-    });
-  } catch {
-    return new Response('GitHub에 연결하지 못했습니다', { status: 502 });
+    body = await openStore(env).open(path);
+  } catch (error) {
+    if (!(error instanceof RemoteError)) throw error;
+    return new Response(error.message, { status: 502 });
   }
-  if (!res.ok) return new Response('파일을 읽지 못했습니다', { status: res.status === 404 ? 404 : 502 });
+  if (!body) return new Response('파일을 읽지 못했습니다', { status: 404 });
   const type = TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
   const headers = new Headers({
     'Content-Type': type ?? 'application/octet-stream',
@@ -230,7 +229,7 @@ async function file(env: Env, url: URL) {
     'Cache-Control': 'private, max-age=300',
   });
   if (type === 'image/svg+xml') headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
-  return new Response(res.body, { headers });
+  return new Response(body, { headers });
 }
 
 function decodePath(encoded: string): string | null {

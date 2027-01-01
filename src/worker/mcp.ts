@@ -4,7 +4,7 @@ import { FileIndex } from '../shared/links.ts';
 import { folderPrefix, isDocPath } from '../shared/path.ts';
 import type { Env } from './index.ts';
 import type { DocRoom } from './room.ts';
-import { roomName, vaultName } from './vault.ts';
+import { roomName, vaultName } from './site.ts';
 
 const LINES = 1000;
 const MAX_CHARS = 100_000;

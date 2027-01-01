@@ -1,6 +1,6 @@
 import type { Member } from '../shared/protocol.ts';
 import type { Env } from './index.ts';
-import { vaultName } from './vault.ts';
+import { vaultName } from './site.ts';
 
 /** 구글이 확인해 준 계정. hd는 Google Workspace가 관리하는 계정에만 있다. */
 export interface Account {

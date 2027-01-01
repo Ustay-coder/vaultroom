@@ -4,7 +4,8 @@ import type { Manifest } from '../shared/importing.ts';
 import type { Env } from './index.ts';
 import { admins } from './members.ts';
 import { randomToken, tokenHash } from './tokens.ts';
-import { vaultName } from './vault.ts';
+import { openStore, vaultName } from './site.ts';
+import { RemoteError } from './store.ts';
 
 const CODE_MS = 10 * 60_000;
 const TOKEN_MS = 24 * 60 * 60_000;
@@ -100,42 +101,19 @@ export async function serveImport(request: Request, env: Env, url: URL): Promise
 const answer = (result: { ok: true } | { ok: false; status: number; message: string }) =>
   result.ok ? Response.json(result) : new Response(result.message, { status: result.status });
 
-/**
- * 플러그인이 만든 묶음을 GitHub에 넘긴다. 내용은 메모리에 모으지 않고 흘려보낸다.
- * 어느 브랜치를 바꿀지는 여기서 적으므로 플러그인은 임시 브랜치에만 쓸 수 있다.
- */
+/** 플러그인이 만든 묶음을 임시 브랜치에 맡긴다. */
 async function receivePack(request: Request, env: Env, url: URL): Promise<Response> {
   const query = z.object({ vault: vaultId, from: sha, to: sha }).safeParse(Object.fromEntries(url.searchParams));
   const size = Number(request.headers.get('content-length'));
   if (!query.success || query.data.to === NO_COMMIT || !request.body || !size) return new Response('bad request', { status: 400 });
   if (size > MAX_PACK_BYTES) return new Response('한 번에 보낼 수 있는 크기를 넘었습니다', { status: 413 });
   const { vault, from, to } = query.data;
-  const ref = `refs/heads/${stagingBranch(vault)}`;
-  const line = `${from} ${to} ${ref}\0 report-status agent=vaultroom\n`;
-  const command = new TextEncoder().encode(`${(line.length + 4).toString(16).padStart(4, '0')}${line}0000`);
-
-  const { readable, writable } = new FixedLengthStream(command.length + size);
-  const sending = (async () => {
-    const writer = writable.getWriter();
-    await writer.write(command);
-    writer.releaseLock();
-    await request.body!.pipeTo(writable);
-  })();
-  // GitHub가 다 받기 전에 거절하면 보내기도 실패한다. 까닭은 응답에 있다.
-  sending.catch(() => {});
-  const res = await fetch(`${env.GITHUB_GIT_URL}/${env.GITHUB_REPO}.git/git-receive-pack`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-git-receive-pack-request', Authorization: `Basic ${btoa(`x-access-token:${env.GITHUB_TOKEN}`)}`, 'User-Agent': 'git/vaultroom' },
-    body: readable,
-  }).catch((error: unknown) => {
-    console.error('git push failed', error);
-    return null;
-  });
-  const report = await res?.text();
-  if (!res?.ok || !report?.includes('unpack ok')) {
-    console.error('git push refused', res?.status, report?.slice(0, 500));
-    return new Response('GitHub에 올리지 못했습니다. 잠시 뒤 다시 눌러 주세요', { status: 502 });
+  try {
+    const result = await openStore(env).stage({ branch: stagingBranch(vault), from, to, pack: request.body, size });
+    if (result === 'stale') return new Response('다른 곳에서 같은 볼트를 옮기고 있습니다', { status: 409 });
+  } catch (error) {
+    if (!(error instanceof RemoteError)) throw error;
+    return new Response(error.message, { status: 502 });
   }
-  if (!report.includes(`ok ${ref}`)) return new Response('다른 곳에서 같은 볼트를 옮기고 있습니다', { status: 409 });
   return new Response(null, { status: 204 });
 }

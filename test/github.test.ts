@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { githubRequest } from '../src/worker/github.ts';
 
-const config = { api: 'https://api.test', token: 'secret-token', repo: 'o/r', branch: 'main' };
+const config = { api: 'https://api.test', git: '', token: 'secret-token', repo: 'o/r', branch: 'main' };
 afterEach(() => vi.restoreAllMocks());
 
 test('읽기는 연결이 끊기면 한 번 더 하고, 쓰기는 되풀이하지 않는다', async () => {

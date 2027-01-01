@@ -1,25 +1,9 @@
 import { FileIndex, movedPath, rewriteLinks, type Move } from '../shared/links.ts';
+import { blobId } from '../shared/pack.ts';
 import { pathKey } from '../shared/path.ts';
-import type { DeletedDoc } from '../shared/protocol.ts';
-import { addFile, blobSha, decodeBase64, editOf, githubRequest, isOurs, removedBy, type Commit, RemoteError, UnsupportedError, type GitHubConfig } from './github.ts';
+import { addFile, contentsUrl, decodeBase64, editOf, githubFetch, GitHubDoc, githubRequest, isOurs, removedBy, type Commit, type GitHubConfig } from './github.ts';
+import { isReadableDoc, READ_BATCH, RemoteError, UnsupportedError, type Deletion, type Entry, type StagePush, type Store, type Tree } from './store.ts';
 
-export interface Entry {
-  path: string;
-  mode: string;
-  type: string;
-  sha: string;
-}
-
-export interface Tree {
-  commit: string;
-  /** 숨김 파일과 숨김 폴더는 뺀다. */
-  entries: Entry[];
-  /** 폴더를 옮길 때 함께 옮길 숨김 파일. */
-  hidden: Entry[];
-}
-
-/** 한 번에 읽는 문서 수. 많으면 GitHub가 응답을 만들다 시간을 넘긴다. */
-export const READ_BATCH = 50;
 /** 트리를 만드는 요청 하나에 넣는 변경 수. 수천 개를 한 번에 넣으면 제한 시간을 넘길 수 있다. */
 const TREE_BATCH = 500;
 const MAX_ROUNDS = 3;
@@ -38,14 +22,10 @@ const COMMIT_FILES = 300;
 const FIRST_FILE = '.vaultroom';
 const FIRST_TEXT = 'Vaultroom이 빈 저장소에서 시작하려고 만든 파일입니다. 지워도 됩니다.\n';
 
-/** parent는 지우기 바로 앞 커밋. 지운 내용이 거기 있다. */
-type Deletion = DeletedDoc & { parent: string };
-
-export const isReadableDoc = (entry: Entry) => entry.path.endsWith('.md') && entry.mode !== '120000';
 const isVisible = (path: string) => path.split('/').every((part) => !part.startsWith('.'));
 
-/** 저장소 전체를 다루는 작업. 파일 목록, 이름 바꾸기, 삭제와 되살리기. */
-export class GitHubRepo {
+/** 문서를 GitHub 저장소에 둔다. */
+export class GitHubRepo implements Store {
   #head: { etag: string; commit: string } | null = null;
   #tree: Tree | null = null;
   /** 밖에서 올린 커밋이 지운 문서. 커밋은 바뀌지 않으므로 한 번만 물어본다. */
@@ -53,12 +33,30 @@ export class GitHubRepo {
 
   constructor(private readonly config: GitHubConfig) {}
 
-  /** 마지막으로 읽은 목록. 저장소에 연결하지 못할 때 대신 보여 준다. */
+  doc(path: string) {
+    return new GitHubDoc(this.config, path);
+  }
+
+  addFile(path: string, bytes: Uint8Array, editor: string) {
+    return addFile(this.config, path, bytes, editor);
+  }
+
+  async open(path: string): Promise<ReadableStream | null> {
+    const res = await githubFetch(this.config, `${contentsUrl(this.config, path)}?ref=${encodeURIComponent(this.config.branch)}`, {
+      headers: { Accept: 'application/vnd.github.raw+json' },
+      signal: AbortSignal.timeout(60_000),
+    }).catch(() => {
+      throw new RemoteError('GitHub에 연결하지 못했습니다');
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new RemoteError('파일을 읽지 못했습니다');
+    return res.body ?? new Blob([]).stream();
+  }
+
   get lastTree(): Tree | null {
     return this.#tree;
   }
 
-  /** 숨김 폴더를 뺀 모든 파일. 저장소가 그대로면 다시 받지 않는다. */
   async tree(): Promise<Tree> {
     const commit = await this.#readHead();
     if (this.#tree?.commit === commit) return this.#tree;
@@ -68,10 +66,7 @@ export class GitHubRepo {
     return (this.#tree = { commit, entries: files.filter((e) => isVisible(e.path)), hidden: files.filter((e) => !isVisible(e.path)) });
   }
 
-  /**
-   * 파일 이동과 링크 수정을 커밋 하나로 올린다. 그사이 다른 커밋이 생기면 처음부터 다시 계산한다.
-   * 옮기지 않은 문서 가운데 링크를 고친 수를 돌려준다. check는 최신 목록으로 이동해도 되는지 확인하고, 안 되면 예외를 던진다.
-   */
+  /** 그사이 다른 커밋이 생기면 처음부터 다시 계산한다. */
   async rename(move: Move, editor: string, check: (tree: Tree) => void, beforePublish: () => void): Promise<number> {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const tree = await this.tree();
@@ -94,7 +89,6 @@ export class GitHubRepo {
     throw new RemoteError('저장소가 계속 바뀌어 이름을 바꾸지 못했습니다. 잠시 뒤 다시 해 주세요');
   }
 
-  /** 파일을 지우는 커밋을 올린다. check는 rename과 같다. 지운 내용은 저장소 기록에 남는다. */
   async remove(path: string, editor: string, check: (tree: Tree) => void): Promise<void> {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const tree = await this.tree();
@@ -105,7 +99,7 @@ export class GitHubRepo {
     throw new RemoteError('저장소가 계속 바뀌어 삭제하지 못했습니다. 잠시 뒤 다시 해 주세요');
   }
 
-  /** 지금 저장소에 없는 지운 문서를 최근에 지운 것부터 찾는다. 옵시디언이나 Git에서 지운 것도 찾는다. */
+  /** 옵시디언이나 Git에서 지운 것도 찾는다. */
   async deleted(tree: Tree): Promise<{ docs: Deletion[]; more: boolean }> {
     const commits: Commit[] = [];
     let more = true;
@@ -148,7 +142,6 @@ export class GitHubRepo {
     this.#outside.set(commit, { paths, more: files.length >= COMMIT_FILES });
   }
 
-  /** 지운 문서를 지우기 바로 전 내용 그대로 같은 자리에 되돌린다. check는 rename과 같다. */
   async restore({ path, parent }: Deletion, editor: string, check: (tree: Tree) => void): Promise<void> {
     const encoded = path.split('/').map(encodeURIComponent).join('/');
     const { sha } = await this.#json<{ sha: string }>('지운 내용을 읽지', `/contents/${encoded}?ref=${parent}`);
@@ -160,7 +153,37 @@ export class GitHubRepo {
     throw new RemoteError('저장소가 계속 바뀌어 되살리지 못했습니다. 잠시 뒤 다시 해 주세요');
   }
 
-  /** 임시로 맡긴 커밋과 그 안의 내용. 맡긴 것이 없으면 null. */
+  /** 내용은 메모리에 모으지 않고 흘려보낸다. 어느 브랜치를 바꿀지는 여기서 적으므로 보낸 쪽은 다른 브랜치를 건드릴 수 없다. */
+  async stage({ branch, from, to, pack, size }: StagePush): Promise<'ok' | 'stale'> {
+    const ref = `refs/heads/${branch}`;
+    const line = `${from} ${to} ${ref}\0 report-status agent=vaultroom\n`;
+    const command = new TextEncoder().encode(`${(line.length + 4).toString(16).padStart(4, '0')}${line}0000`);
+
+    const { readable, writable } = new FixedLengthStream(command.length + size);
+    const sending = (async () => {
+      const writer = writable.getWriter();
+      await writer.write(command);
+      writer.releaseLock();
+      await pack.pipeTo(writable);
+    })();
+    // GitHub가 다 받기 전에 거절하면 보내기도 실패한다. 까닭은 응답에 있다.
+    sending.catch(() => {});
+    const res = await fetch(`${this.config.git}/${this.config.repo}.git/git-receive-pack`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-git-receive-pack-request', Authorization: `Basic ${btoa(`x-access-token:${this.config.token}`)}`, 'User-Agent': 'git/vaultroom' },
+      body: readable,
+    }).catch((error: unknown) => {
+      console.error('git push failed', error);
+      return null;
+    });
+    const report = await res?.text();
+    if (!res?.ok || !report?.includes('unpack ok')) {
+      console.error('git push refused', res?.status, report?.slice(0, 500));
+      throw new RemoteError('GitHub에 올리지 못했습니다. 잠시 뒤 다시 눌러 주세요');
+    }
+    return report.includes(`ok ${ref}`) ? 'ok' : 'stale';
+  }
+
   async staged(branch: string): Promise<{ commit: string; ids: Set<string> } | null> {
     const res = await this.#request(`/git/ref/heads/${branch}`);
     if (res.status === 404) return null;
@@ -175,7 +198,6 @@ export class GitHubRepo {
     await this.#request(`/git/refs/heads/${branch}`, { method: 'DELETE' });
   }
 
-  /** 이미 저장소에 있는 내용을 여러 경로에 커밋 하나로 넣는다. 그사이 다른 커밋이 생기면 plan을 다시 부른다. */
   async place(plan: (tree: Tree) => { path: string; sha: string }[], message: (count: number) => string): Promise<void> {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const tree = await this.tree();
@@ -202,7 +224,7 @@ export class GitHubRepo {
         const text = texts[n];
         if (text !== null && rewrite(doc.path, text!) === text) continue;
         // GraphQL은 큰 문서를 자르고 깨진 글자를 바꿔 준다. 고칠 문서가 원본과 다르면 원본 바이트로 다시 읽는다.
-        const exact = text !== null && (await blobSha(new TextEncoder().encode(text!))) === doc.sha;
+        const exact = text !== null && (await blobId(new TextEncoder().encode(text!))) === doc.sha;
         const original = exact ? text! : await this.#readBlob(doc);
         if (original === null) continue;
         const next = rewrite(doc.path, original);
@@ -212,7 +234,6 @@ export class GitHubRepo {
     return edited;
   }
 
-  /** 검색에 쓸 내용. 묶음은 READ_BATCH를 넘기지 않는다. UTF-8이 아닌 문서는 빈 글로 준다. */
   async texts(docs: Entry[]): Promise<string[]> {
     const texts = await this.#readTexts(docs);
     for (const [n, doc] of docs.entries()) texts[n] ??= (await this.#readBlob(doc)) ?? '';
