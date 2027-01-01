@@ -1008,6 +1008,23 @@ test('사람이 들어오고 저장 글이 바뀌어도 단추는 제자리에 �
   await page.locator('#more:focus').waitFor();
 });
 
+test('넓은 표가 있어도 본문의 문장은 화면 안에서 줄이 바뀌고 표만 옆으로 밀린다', async () => {
+  const path = '넓은 표.md';
+  const long = '화면보다 긴 문장이라 줄이 바뀌어야 끝까지 읽을 수 있다. '.repeat(4).trim();
+  const row = (text: string) => `|${` ${text} |`.repeat(9)}\n`;
+  github.push(path, () => `# 제목\n\n${long}\n\n- ${long}\n\n> [!note] 알림\n> ${long}\n\n${row('항목 이름')}${row('---')}${row('길게 적은 값')}\n\`\`\`\n${'a'.repeat(200)}\n\`\`\`\n\nhttps://example.com/${'b'.repeat(200)}\n`);
+  const page = await join('지안', path, (page) => page.setViewportSize({ width: 390, height: 800 }));
+  await editor(page).locator('table').waitFor();
+  const overflow = (selector: string) => page.evaluate<number>(`(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector('${selector}'))`);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await eventually(async () => expect([await overflow('html'), await overflow('.cm-scroller')]).toEqual([0, 0]));
+    expect(await overflow('.vr-table-scroll')).toBeGreaterThan(0);
+  }
+  await page.setViewportSize({ width: 390, height: 800 });
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.wide-table.png` });
+});
+
 test('휴대폰에서 본문을 내린 채 목록을 열어도 화면 안에 보이고, 밖을 누르거나 Esc를 누르면 보던 자리 그대로 닫힌다', async () => {
   const page = await join('지안', '안내/길잡이.md', (page) => page.setViewportSize({ width: 390, height: 664 }));
   await editor(page).waitFor();
