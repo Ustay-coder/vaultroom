@@ -1,7 +1,7 @@
 {
   "id": "vaultroom",
   "name": "Vaultroom",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minAppVersion": "1.5.1",
   "description": "Move your vault to a self-hosted Vaultroom site with one click.",
   "author": "Ustay-coder",

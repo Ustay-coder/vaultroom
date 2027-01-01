@@ -1,5 +1,7 @@
 # Vaultroom
 
+Vaultroom is an open-source, self-hosted space where several people edit an Obsidian vault together in the browser. The notes stay as plain Markdown files in your own GitHub repository. This repository also contains the Obsidian plugin that copies your vault to your Vaultroom site. See [Obsidian plugin (English)](#obsidian-plugin-english) for what the plugin does, what it sends, and what you need. The rest of this page is in Korean.
+
 옵시디언 볼트를 GitHub 저장소에 그대로 두고, 여러 명이 브라우저에서 함께 편집하는 오픈소스 문서 공간입니다.
 
 문서 원본은 마크다운 파일입니다. 웹에서 고친 내용은 커밋되고, 옵시디언이나 AI 에이전트가 저장소에 올린 커밋은 열려 있는 편집 화면에 합쳐집니다.
@@ -109,7 +111,7 @@ Cloudflare 계정이 필요합니다. 무료 요금제로 시작할 수 있지�
 
 옵시디언 플러그인이 볼트의 문서와 첨부 파일을 Vaultroom으로 복사합니다. 볼트의 파일은 바뀌지 않습니다.
 
-1. 플러그인을 설치합니다. 아직 옵시디언의 플러그인 목록에 없어서 직접 넣어야 합니다. [최신 릴리스](https://github.com/Ustay-coder/vaultroom/releases/latest)에서 `main.js`, `manifest.json`, `styles.css`를 내려받아 볼트의 `.obsidian/plugins/vaultroom`에 넣은 뒤, 옵시디언의 커뮤니티 플러그인 설정에서 Vaultroom을 켭니다.
+1. 옵시디언의 커뮤니티 플러그인에서 Vaultroom을 찾아 설치하고 켭니다. 목록에 나오지 않으면 직접 넣습니다. [최신 릴리스](https://github.com/Ustay-coder/vaultroom/releases/latest)에서 `main.js`, `manifest.json`, `styles.css`를 내려받아 볼트의 `.obsidian/plugins/vaultroom`에 넣은 뒤, 옵시디언의 커뮤니티 플러그인 설정에서 Vaultroom을 켭니다.
 2. Vaultroom에서 **옵시디언에서 가져오기**를 누르고 **옵시디언 열기**를 누릅니다. 구글 로그인을 쓰면 관리자에게만 보입니다.
 3. 옵시디언에 나온 창에서 보낼 곳과 파일 수를 확인하고 **옮기기**를 누릅니다.
 

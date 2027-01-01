@@ -73,7 +73,7 @@ export default {
     if (url.pathname === '/api/session') {
       // 기본 문서를 옮겼어도 첫 화면에서 열리게 지금 경로로 알려 준다.
       const defaultDoc = await env.VAULT.getByName(vaultName(env)).currentPath(env.DEFAULT_DOC);
-      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? env.GITHUB_REPO : null });
+      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? env.GITHUB_REPO : null, mac: /Mac|iPhone|iPad/.test(request.headers.get('user-agent') ?? '') });
     }
     if (url.pathname === '/api/members') return role === 'admin' ? members(request, env, name) : new Response('관리자만 볼 수 있습니다', { status: 403 });
     if (url.pathname === '/api/import-code' && request.method === 'POST') {

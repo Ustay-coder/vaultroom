@@ -33,7 +33,14 @@ export class TableWidget extends WidgetType {
   toDOM(view: EditorView) {
     const root = document.createElement('div');
     root.className = 'vr-table';
-    root.innerHTML = '<div class="vr-table-scroll"><table><thead></thead><tbody></tbody></table></div><div class="vr-table-tools"></div>';
+    const scroll = document.createElement('div');
+    scroll.className = 'vr-table-scroll';
+    const table = document.createElement('table');
+    table.append(document.createElement('thead'), document.createElement('tbody'));
+    scroll.append(table);
+    const tools = document.createElement('div');
+    tools.className = 'vr-table-tools';
+    root.append(scroll, tools);
     shown.set(root, this);
     this.render(root, view);
     listen(root, view);
