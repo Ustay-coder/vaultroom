@@ -28,22 +28,29 @@
     </form>
     <div id="app" hidden>
       <header>
-        <button id="menu" class="btn" data-variant="outline" data-size="lg" type="button" aria-label="문서 목록" aria-expanded="false" aria-controls="sidebar">목록</button>
-        <div id="about">
-          <strong id="title"></strong>
-          <ul id="people" aria-label="접속 중인 사람"></ul>
-          <span id="status" role="status"></span>
-          <span id="count"></span>
+        <button id="menu" class="btn" data-variant="outline" data-size="icon-lg" type="button" aria-label="문서 목록" aria-expanded="false" aria-controls="sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
+        <strong id="title"></strong>
+        <span id="status" role="status"></span>
+        <div id="people-menu" class="popover" hidden>
+          <button id="people-button" class="btn" data-variant="ghost" type="button" aria-expanded="false" aria-controls="people-list" data-side="bottom" data-align="end">
+            <span id="avatars" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-4 3-6 6.5-6s5.9 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3.2 2.7 3.5 5.5" /></svg>
+            <span id="count" aria-hidden="true"></span>
+          </button>
+          <div id="people-list" data-popover data-align="end" aria-hidden="true">
+            <ul id="people" aria-label="접속 중인 사람"></ul>
+          </div>
         </div>
-        <button id="save" class="btn" data-variant="outline" data-size="lg" type="button">지금 저장</button>
+        <button id="save" class="btn" data-variant="outline" data-size="icon-lg" type="button" aria-label="지금 저장" aria-describedby="status" data-side="bottom" data-align="end">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7" /></svg>
+          <span id="save-mark" aria-hidden="true"></span>
+        </button>
         <div id="more-menu" class="dropdown-menu">
           <button id="more" class="btn" data-variant="outline" data-size="icon-lg" type="button" aria-label="더보기" title="더보기" aria-haspopup="menu" aria-controls="more-items" aria-expanded="false">
             <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" /></svg>
           </button>
           <div data-popover data-align="end" aria-hidden="true">
-            <p id="more-people"></p>
             <div id="more-items" role="menu" aria-labelledby="more">
-              <div id="save-item" role="menuitem">지금 저장</div>
               <div id="rename" role="menuitem">이름 바꾸기</div>
               <div id="delete" role="menuitem" data-variant="destructive" hidden>삭제</div>
             </div>

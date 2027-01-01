@@ -87,7 +87,7 @@ const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeo
 
 test('두 사람과 외부 커밋이 동시에 고쳐도 빠진 내용이 없고 나머지 원문은 그대로다', async () => {
   const [a, b] = await Promise.all([join('지안', '동시.md'), join('민수', '동시.md')]);
-  await eventually(async () => expect(await a.locator('#people li').allTextContents()).toEqual(expect.arrayContaining(['지안', '민수'])));
+  await eventually(async () => expect(await a.locator('#people .name').allTextContents()).toEqual(expect.arrayContaining(['지안', '민수'])));
 
   await Promise.all([
     typeAfter(a, '항목 하나', ' 지안이 쓴 글'),
@@ -112,7 +112,7 @@ test('두 사람과 외부 커밋이 동시에 고쳐도 빠진 내용이 없고
 });
 
 test('들어온 사람은 먼저 있던 사람을 바로 보고, 한 사람이 나가도 남은 사람은 그대로 보인다', async () => {
-  const people = (page: Page) => page.locator('#people li').allTextContents().then((names) => names.sort());
+  const people = (page: Page) => page.locator('#people .name').allTextContents().then((names) => names.sort());
   const soon = { timeout: 4000, interval: 50 }; // 클라이언트의 15초 주기 갱신에 기대지 않는다.
   const a = await join('지안', '접속.md');
   await editor(a).waitFor();
@@ -438,7 +438,7 @@ test('원문 기호를 숨겨 보여 주고 체크 상자를 눌러 고칠 수 �
   expect(shown).toContain('채용 계획과 ');
   expect(shown).not.toContain('[[2026');
   await editor(page).locator('img[alt="조직도.png"]').waitFor({ state: 'attached' });
-  expect(await page.locator('#people li').allTextContents()).toEqual(['지안']);
+  expect(await page.locator('#people .name').allTextContents()).toEqual(['지안']);
   await page.getByRole('checkbox', { name: '할 일 완료' }).click();
   await eventually(() => expect(github.read('보기.md')).toBe(ORIGINAL.replace('- [ ]', '- [x]')));
   if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'] });
@@ -977,14 +977,17 @@ test('사람이 들어오고 저장 글이 바뀌어도 단추는 제자리에 �
   await typeAfter(others[0]!, '처음', ' 덧붙임');
   await editor(page).getByText('덧붙임').waitFor();
   expect(await boxes('문서 목록', '더보기')).toEqual(phone);
-  await page.getByText('5명 접속').waitFor();
-  await more(page).click();
-  await eventually(async () => expect(await page.locator('#more-people').textContent()).toMatch(/지안.*사람|사람.*지안/));
-  expect((await page.locator('#more-people').textContent())!.split(', ')).toHaveLength(5);
-  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.more-phone.png` });
+  const people = page.getByRole('button', { name: '접속 중인 사람 5명' });
+  await people.click();
+  await page.locator('#people').getByText('아주 긴 이름을 쓰는 사람', { exact: true }).waitFor();
+  expect(await page.locator('#people .name').allTextContents()).toEqual(expect.arrayContaining(['지안', '아주 긴 이름을 쓰는 사람', '민수', '도윤', '하나']));
+  if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.people-phone.png` });
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(await boxes('지금 저장', '더보기')).toEqual(wide);
+  // 몇 명이 들어와도 동그라미는 네 개까지다.
+  expect(await page.locator('#avatars .face').allTextContents()).toEqual(['지', expect.any(String), expect.any(String), '+2']);
+  expect((await people.boundingBox())!.width).toBeLessThan(120);
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.header.png` });
 
   // 창을 닫으면 숨은 메뉴가 아니라 더보기로 돌아온다.
@@ -992,7 +995,7 @@ test('사람이 들어오고 저장 글이 바뀌어도 단추는 제자리에 �
   await page.keyboard.press('Escape');
   await page.locator('#more:focus').waitFor();
 
-  // 키보드로도 고르고, 휴대폰에만 있는 항목은 건너뛴다.
+  // 키보드로도 고른다.
   await page.keyboard.press('ArrowDown');
   await page.locator('#rename.active').waitFor();
   await page.keyboard.press('ArrowDown');

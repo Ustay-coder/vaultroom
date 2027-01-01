@@ -61,7 +61,7 @@ test('화면에 보안 헤더가 붙는다', async () => {
 test('회사 계정으로 들어오면 보려던 문서가 열리고 구글 이름으로 저장된다', async () => {
   const page = await signIn(member);
   await page.getByLabel('문서 내용').getByText('계획', { exact: true }).click();
-  expect(await page.locator('#people li').allTextContents()).toEqual(['지안']);
+  expect(await page.locator('#people .name').allTextContents()).toEqual(['지안']);
   await page.keyboard.press('End');
   await page.keyboard.type('서');
   await vi.waitFor(() => expect(github.read('회사/전략/계획.md')).toContain('# 계획서'), { timeout: 10_000 });
@@ -176,7 +176,7 @@ test('관리자가 추가한 사람은 바로 들어오고, 빼면 열어 둔 �
   await page.getByRole('button', { name: '지운 문서' }).waitFor();
   expect(await page.getByRole('button', { name: '구성원 관리' }).isVisible()).toBe(false);
   await page.getByRole('button', { name: '닫기' }).click();
-  await boss.locator('#people').getByText('하나').waitFor();
+  await boss.locator('#people').getByText('하나').waitFor({ state: 'attached' });
   const { token } = (await (await page.request.post(`${app.url}/api/tokens`, { data: { name: '하나봇' } })).json()) as { token: string };
   const mcp = () => fetch(`${app.url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }).then((res) => res.status);
   expect(await mcp()).not.toBe(401);

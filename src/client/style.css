@@ -26,23 +26,42 @@ body { margin: 0; }
 #login h1 { margin: 0; font-size: 24px; }
 #key-login { display: grid; gap: 16px; }
 #login .btn { height: 40px; }
-/* 접속한 사람이나 저장 글이 바뀌어도 단추가 움직이지 않게, 늘어나고 줄어드는 것은 모두 #about 안에 둔다. */
+/* 접속한 사람이나 저장 글이 바뀌어도 단추가 움직이지 않게, 남는 자리는 모두 #title이 갖는다. */
 #app > header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
 #app > header > button { flex: none; }
-#about { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
-#title { flex: 1 10 auto; display: flex; min-width: 8em; white-space: pre; }
+#title { flex: 1 1 0; display: flex; min-width: 8em; white-space: pre; }
 #title span { overflow: hidden; text-overflow: ellipsis; }
 #title .folder { flex: 0 1000 auto; color: var(--quiet); font-weight: 400; }
 #title .name { flex: 0 1 auto; }
-/* 한 줄에 다 못 들어가는 이름은 잘리지 않고 통째로 숨는다. 모두의 이름은 더보기에 있다. */
-#people { flex: 0 100 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; min-width: 0; height: 26px; margin: 0; padding: 0; overflow: hidden; list-style: none; font-size: 13px; line-height: 22px; }
-#people li { max-width: 100%; height: 26px; padding: 0 8px; overflow: hidden; border-radius: 6px; border: 2px solid var(--color); text-overflow: ellipsis; white-space: nowrap; }
-#status { flex: none; overflow: hidden; color: var(--quiet); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-#count { display: none; }
+#status { overflow: hidden; color: var(--quiet); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+#status:not(.wordy) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+#people-menu { flex: none; }
+#people-button { height: 36px; padding: 0 4px; border-radius: 18px; }
+#people-button > svg, #count { display: none; }
+#avatars { display: flex; }
+.face { flex: none; display: grid; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--color); color: #fff; font-size: 10px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.face.rest { background: var(--hover); color: var(--ink); }
+#avatars .face { box-shadow: 0 0 0 2px var(--page); }
+#avatars .face + .face { margin-left: -2px; }
+#people-list { min-width: 180px; max-width: min(260px, calc(100vw - 24px)); max-height: 60dvh; padding: 8px; }
+#people { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+#people li { display: flex; align-items: center; gap: 10px; padding: 4px; }
+#people .name { min-width: 0; overflow-wrap: anywhere; }
+/* 저장 아이콘의 오른쪽 아래에 상태를 겹쳐 그린다. 저장됨은 체크, 저장 전은 점, 저장하는 중은 도는 고리, 문제는 느낌표. */
+#save-mark { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 2px var(--page); color: #fff; font-size: 11px; font-weight: 800; line-height: 1; }
+[data-state='none'] > #save-mark { display: none; }
+[data-state='saved'] > #save-mark { background: #15803d; }
+[data-state='saved'] > #save-mark::before { content: ''; width: 4px; height: 7px; margin-top: -2px; border: solid; border-width: 0 1.8px 1.8px 0; rotate: 45deg; }
+[data-state='dirty'] > #save-mark { right: 5px; bottom: 5px; width: 9px; height: 9px; background: light-dark(#d97706, #f0b75e); }
+[data-state='saving'] > #save-mark { border: 2px solid var(--line); border-top-color: var(--brand); background: var(--page); animation: spin 0.8s linear infinite; }
+[data-state='problem'] > #save-mark { background: #b42318; }
+[data-state='problem'] > #save-mark::before { content: '!'; }
+@keyframes spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { #save-mark { animation-duration: 4s !important; } }
+/* 누를 때 뜨는 목록을 도움말이 가리지 않게 하고, 손가락으로 누르는 화면에서는 도움말이 남지 않게 한다. */
+#people-button[aria-expanded='true']::before { display: none; }
+@media (hover: none) { [data-tooltip]::before { display: none; } }
 #more-menu > [data-popover] { min-width: 180px; max-width: min(300px, calc(100vw - 24px)); }
-#more-people { margin: 0 0 4px; padding: 4px 6px 8px; border-bottom: 1px solid var(--line); color: var(--quiet); font-size: 13px; overflow-wrap: anywhere; }
-#more-people:empty { display: none; }
-#save-item { display: none; }
 #upload-note { position: fixed; bottom: 24px; left: 50%; z-index: 4; max-width: calc(100vw - 32px); margin: 0; padding: 10px 16px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-line; }
 #upload-note:empty { display: none; }
 #upload-note.error { color: var(--error); }
@@ -161,18 +180,19 @@ mark { background: none; color: var(--brand); font-weight: 600; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 760px) {
   #app { grid-template-columns: minmax(0, 1fr); }
-  #app > header { gap: 10px; padding: 8px 12px; }
-  #menu, #more { height: 40px; }
+  #app > header { flex-wrap: wrap; gap: 4px 10px; padding: 8px 12px; }
+  #menu, #save, #more { width: 40px; height: 40px; }
   #menu { display: inline-flex; }
-  #save { display: none; }
-  #more { width: 40px; }
-  #save-item { display: flex; }
-  /* 두 줄로 고정한다. 자리가 없으면 접속한 사람 수가 셋째 줄로 밀려 숨는다. */
-  #about { flex-wrap: wrap; align-content: flex-start; gap: 0 8px; height: 42px; overflow: hidden; }
-  #title { flex-basis: 100%; min-width: 0; line-height: 22px; }
-  #status { flex: 0 1 auto; font-size: 13px; line-height: 20px; }
-  #people { display: none; }
-  #count { display: block; flex: none; color: var(--quiet); font-size: 13px; line-height: 20px; }
+  /* 폴더와 이름을 두 줄로 나눠 좁은 자리에서도 이름이 보이게 한다. */
+  #title { flex-direction: column; min-width: 0; line-height: 20px; }
+  #title .folder { flex: none; font-size: 12px; line-height: 16px; }
+  #title .folder:empty { display: none; }
+  /* 창을 닫지 말라는 말처럼 꼭 읽어야 하는 글이라 잘리지 않게 한 줄을 다 준다. */
+  #status.wordy { order: 1; flex: 1 0 100%; font-size: 13px; line-height: 20px; white-space: normal; }
+  #people-menu.alone, #avatars { display: none; }
+  #people-button { gap: 4px; height: 40px; }
+  #people-button > svg { display: block; }
+  #count { display: inline; }
   /* 본문을 내린 자리에서도 보이도록 위쪽 줄에 붙여 본문 위에 띄운다. */
   #sidebar { display: none; position: fixed; inset: var(--header, 59px) 0 auto; z-index: 2; height: auto; max-height: max(80dvh - var(--header, 59px), min(440px, 100dvh - var(--header, 59px))); overscroll-behavior: contain; border-right: 0; border-radius: 0 0 12px 12px; background: var(--page); }
   #app.menu-open #sidebar { display: flex; }

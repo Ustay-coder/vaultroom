@@ -10,6 +10,7 @@
 @import 'basecoat-css/components/input.css';
 @import 'basecoat-css/components/label.css';
 @import 'basecoat-css/components/popover.css';
+@import 'basecoat-css/components/tooltip.css';
 @import 'basecoat-css/styles/nova';
 
 /* Basecoat는 html.dark로 어두운 화면을 켜지만 여기서는 기기 설정을 따른다. */
