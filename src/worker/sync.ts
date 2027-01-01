@@ -1,7 +1,7 @@
 import type * as Y from 'yjs';
 import { mergeRemote } from '../shared/merge.ts';
 import type { Edit, Overlap } from '../shared/protocol.ts';
-import type { RemoteDoc } from './github.ts';
+import type { RemoteDoc } from './store.ts';
 
 /** 웹 편집기와 저장소가 마지막으로 일치한 내용. 줄바꿈은 LF로 맞춰 둔다. */
 interface Base {

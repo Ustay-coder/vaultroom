@@ -16,7 +16,7 @@ function historyOf(path: string, pages: Record<string, object[]>) {
     const { searchParams } = new URL(String(url));
     return Response.json(pages[`${searchParams.get('sha')}:${searchParams.get('path')}`] ?? []);
   });
-  return new GitHubDoc({ api: 'https://api.test', token: 't', repo: 'o/r', branch: 'main' }, path).lastEdit();
+  return new GitHubDoc({ api: 'https://api.test', git: '', token: 't', repo: 'o/r', branch: 'main' }, path).lastEdit();
 }
 
 test('웹에서 저장한 커밋은 편집한 사람을, 밖에서 올린 커밋은 작성자를 보여 준다', async () => {

@@ -19,7 +19,8 @@ import {
   type RoomStatus,
   type SaveState,
 } from '../shared/protocol.ts';
-import { configOf, GitHubDoc, MAX_BYTES, RemoteError, UnsupportedError } from './github.ts';
+import { openStore } from './site.ts';
+import { MAX_BYTES, RemoteError, UnsupportedError, type RemoteDoc } from './store.ts';
 import { initialSyncState, restoreRemoved, syncDoc, type SyncState } from './sync.ts';
 import type { Env } from './index.ts';
 
@@ -62,7 +63,7 @@ export class DocRoom extends DurableObject<Env> {
   /** 이 편집 서버의 id. 문서 이름이 바뀌어도 그대로다. */
   #room = '';
   #loaded = false;
-  #remote: GitHubDoc | null = null;
+  #remote: RemoteDoc | null = null;
   #save: SaveState = { kind: 'saved' };
   #running: Promise<void> = Promise.resolve();
   #lastEdit = 0;
@@ -324,10 +325,7 @@ export class DocRoom extends DurableObject<Env> {
   }
 
   async #run(push: boolean) {
-    this.#remote ??= new GitHubDoc(
-      configOf(this.env),
-      this.#path!,
-    );
+    this.#remote ??= openStore(this.env).doc(this.#path!);
     if (push) this.#setSave({ kind: 'saving' });
     try {
       await syncDoc(this.#text, this.#sync, this.#remote, () => this.#persistSync(), { push });

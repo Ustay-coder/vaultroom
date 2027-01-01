@@ -1,52 +1,15 @@
 import { movedPath, type Move } from '../shared/links.ts';
 import type { Edit } from '../shared/protocol.ts';
-import type { Env } from './index.ts';
-
-export interface RemoteFile {
-  text: string;
-  sha: string;
-}
-
-export interface SaveRequest {
-  id: string;
-  text: string;
-  /** 덮어쓸 파일의 sha. 새 파일이면 null. */
-  baseSha: string | null;
-  editors: string[];
-}
-
-/** 문서 하나의 원본. 시험에서는 메모리 구현으로 바꾼다. */
-export interface RemoteDoc {
-  read(): Promise<RemoteFile | null>;
-  /** 저장소가 baseSha에서 달라졌으면 아무것도 쓰지 않고 'stale'을 돌려준다. */
-  write(save: SaveRequest): Promise<{ sha: string } | 'stale'>;
-  /** 응답을 받지 못한 저장이 실제로 커밋됐는지 확인한다. 커밋된 저장의 id를 돌려준다. */
-  findSaves(ids: string[]): Promise<Set<string>>;
-  /** 저장소 기록에서 마지막으로 고친 사람과 시각. */
-  lastEdit(): Promise<Edit | null>;
-}
-
-export class RemoteError extends Error {}
-
-/** 저장소는 멀쩡하지만 이 앱이 다룰 수 없다. 기다려도 풀리지 않는다. */
-export class UnsupportedError extends RemoteError {}
+import { MAX_BYTES, RemoteError, UnsupportedError, type RemoteDoc, type RemoteFile, type SaveRequest } from './store.ts';
 
 export interface GitHubConfig {
   api: string;
+  /** 묶음을 올리는 Git 주소. */
+  git: string;
   token: string;
   repo: string;
   branch: string;
 }
-
-export const configOf = (env: Env): GitHubConfig => ({
-  api: env.GITHUB_API_URL,
-  token: env.GITHUB_TOKEN,
-  repo: env.GITHUB_REPO,
-  branch: env.GITHUB_BRANCH,
-});
-
-/** GitHub Contents API는 1MB가 넘는 파일의 내용을 돌려주지 않는다. */
-export const MAX_BYTES = 1_000_000;
 
 const SAVE_ID = /^Vaultroom-Save: (\S+)$/m;
 const EDITORS = /^편집: (.+)$/m;
@@ -182,7 +145,7 @@ export function editOf({ commit }: Commit): (Edit & { at: number }) | null {
   return { names, at: Date.parse(commit.author.date) };
 }
 
-const contentsUrl = (config: GitHubConfig, path: string) => `/repos/${config.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+export const contentsUrl = (config: GitHubConfig, path: string) => `/repos/${config.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
 
 /** 새 파일을 커밋한다. 그사이 저장소가 바뀌었으면 아무것도 쓰지 않고 false를 돌려준다. */
 export async function addFile(config: GitHubConfig, path: string, bytes: Uint8Array, editor: string): Promise<boolean> {
@@ -246,13 +209,4 @@ function encode(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
-}
-
-/** Git이 파일 내용에 붙이는 이름. */
-export async function blobSha(bytes: Uint8Array): Promise<string> {
-  const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
-  const all = new Uint8Array(head.length + bytes.length);
-  all.set(head);
-  all.set(bytes, head.length);
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', all)), (b) => b.toString(16).padStart(2, '0')).join('');
 }

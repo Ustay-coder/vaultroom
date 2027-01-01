@@ -1,7 +1,7 @@
 import { movedPath, type Move } from '../shared/links.ts';
 import { folderPrefix, titleOf } from '../shared/path.ts';
 import { nameDate, plainText, searchTerms, type Found, type SearchResult } from '../shared/search.ts';
-import { isReadableDoc, READ_BATCH, type GitHubRepo, type Tree } from './repo.ts';
+import { isReadableDoc, READ_BATCH, type Store, type Tree } from './store.ts';
 
 const MAX_RESULTS = 50;
 /** SQLite 한 행은 2MB까지다. 한글은 글자마다 3바이트를 쓴다. */
@@ -27,7 +27,7 @@ export class SearchIndex {
   constructor(
     storage: DurableObjectStorage,
     folder: string,
-    private readonly repo: GitHubRepo,
+    private readonly repo: Pick<Store, 'texts'>,
     private readonly readTree: () => Promise<Tree>,
     private readonly isShown: (path: string) => boolean,
   ) {

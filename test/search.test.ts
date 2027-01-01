@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { nameDate, plainText, searchTerms, splitMatches, type SearchResult } from '../src/shared/search.ts';
-import type { GitHubRepo } from '../src/worker/repo.ts';
+import type { Store } from '../src/worker/store.ts';
 import { SearchIndex } from '../src/worker/search.ts';
 import { ACCESS_KEY, startApp } from './app.ts';
 import { startFakeGitHub } from './fake-github.ts';
@@ -113,7 +113,7 @@ test('색인을 맞추는 사이에 이름을 바꿔도 옛 이름이 되살아�
   const index = new SearchIndex(
     { sql: { exec }, kv: { get: () => '', put: () => {} } } as unknown as DurableObjectStorage,
     '',
-    { texts: () => new Promise((resolve) => reads.push(() => resolve(['내용']))) } as unknown as GitHubRepo,
+    { texts: () => new Promise((resolve) => reads.push(() => resolve(['내용']))) } as unknown as Store,
     () => new Promise((resolve) => trees.push((path) => resolve(treeOf(path)))),
     () => true,
   );

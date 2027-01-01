@@ -1,9 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import { FileIndex, movedPath, type Move } from '../shared/links.ts';
+import { blobId } from '../shared/pack.ts';
 import { folderPrefix, isDocPath, isFilePath, isImage, isInside, isNewDocPath, newImagePath, pathKey } from '../shared/path.ts';
-import { addFile, blobSha, configOf, GitHubDoc, RemoteError, UnsupportedError } from './github.ts';
 import type { Env } from './index.ts';
-import { GitHubRepo, type Tree } from './repo.ts';
+import { openStore, roomName } from './site.ts';
+import { RemoteError, UnsupportedError, type Store, type Tree } from './store.ts';
 import type { AgentToken, DeletedDocs, Member } from '../shared/protocol.ts';
 import { admins, companyDomain, MemberStore } from './members.ts';
 import { TokenStore } from './tokens.ts';
@@ -27,7 +28,7 @@ class Refused extends Error {}
  * 그 순간 입력하던 글이 사라지지 않는다. 옛 경로는 alias로 남겨, 끊겼다 돌아온 사람과 옛 주소도 같은 문서로 보낸다.
  */
 export class Vault extends DurableObject<Env> {
-  #repo: GitHubRepo;
+  #repo: Store;
   #search: SearchIndex;
   #tokens: TokenStore;
   #members: MemberStore;
@@ -36,7 +37,7 @@ export class Vault extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.#repo = new GitHubRepo(configOf(env));
+    this.#repo = openStore(env);
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (path TEXT PRIMARY KEY, room TEXT NOT NULL, alias INTEGER NOT NULL)');
     this.#tokens = new TokenStore(ctx.storage.sql);
     this.#members = new MemberStore(ctx.storage.sql);
@@ -114,8 +115,7 @@ export class Vault extends DurableObject<Env> {
     return this.#enqueue(async () => {
       if (!isNewDocPath(path) || !this.#isShown(path)) throw new Refused('쓸 수 없는 이름입니다');
       checkFree(await this.#tree(), path);
-      const doc = new GitHubDoc(configOf(this.env), path);
-      const saved = await doc.write({ id: crypto.randomUUID(), text, baseSha: null, editors: [editor] });
+      const saved = await this.#repo.doc(path).write({ id: crypto.randomUUID(), text, baseSha: null, editors: [editor] });
       if (saved === 'stale') throw new Refused('같은 이름의 문서가 이미 있습니다');
       this.#dropAlias(path);
       return { path };
@@ -126,7 +126,7 @@ export class Vault extends DurableObject<Env> {
   addImage(doc: string, name: string, bytes: Uint8Array, editor: string): Promise<Result<{ link: string }>> {
     return this.#enqueue(async () => {
       if (!isDocPath(doc) || !this.#isShown(doc)) throw new Refused('이 문서에는 그림을 넣을 수 없습니다');
-      const sha = await blobSha(bytes);
+      const sha = await blobId(bytes);
       for (let round = 0; round < 3; round++) {
         const { entries } = await this.#tree();
         const same = entries.find((e) => e.sha === sha && isImage(e.path) && isFilePath(e.path) && this.#isShown(e.path))?.path;
@@ -134,7 +134,7 @@ export class Vault extends DurableObject<Env> {
         const path = same ?? newImagePath(doc, this.env.ATTACHMENT_FOLDER, name, (file) => names.has(pathKey(file)));
         if (!path) throw new Refused('PNG, JPG, GIF, WebP, AVIF, SVG, BMP 그림만 넣을 수 있습니다');
         if (!isFilePath(path) || !this.#isShown(path)) throw new Refused('그림을 넣을 폴더가 웹에 보여 주는 폴더 밖에 있습니다. ATTACHMENT_FOLDER 설정을 확인하세요');
-        if (!same && !(await addFile(configOf(this.env), path, bytes, editor))) continue;
+        if (!same && !(await this.#repo.addFile(path, bytes, editor))) continue;
         const file = path.slice(path.lastIndexOf('/') + 1);
         const index = new FileIndex([...entries.map((e) => e.path), path]);
         return { link: `![[${index.find(file, doc) === path ? file : path}]]` };
@@ -432,6 +432,3 @@ function checkFreeFolder(tree: Tree, move: Move) {
   const key = pathKey(move.to);
   if (files.some((path) => !isMoving(path) && `${pathKey(path)}/`.startsWith(`${key}/`))) throw new Refused('같은 이름의 폴더가 이미 있습니다');
 }
-
-export const vaultName = (env: Env) => `${env.GITHUB_REPO}@${env.GITHUB_BRANCH}`;
-export const roomName = (env: Env, room: string) => `${vaultName(env)}:${room}`;
