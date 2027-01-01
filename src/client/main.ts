@@ -12,7 +12,7 @@ import { MESSAGE_COMMAND, MESSAGE_STATUS, type Command, type RoomStatus, type Sa
 import { findHash, linkTarget } from '../shared/links.ts';
 import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
-import { setupHeader, showPeople, showTitle } from './header.ts';
+import { setupHeader, showPeople, showSave, showTitle, type SaveMark } from './header.ts';
 import { setupAgents } from './agents.ts';
 import { setupDeleted } from './deleted.ts';
 import { setupMembers } from './members.ts';
@@ -186,7 +186,6 @@ function open(path: string, name: string, docs: Docs, folder: string, left: Kept
   $('#rename').onclick = () => docs.askRename(path);
   $('#delete').onclick = () => docs.askDelete(path);
   $('#save').onclick = () => send('save');
-  $('#save').title = isMac ? '⌘S' : 'Ctrl S';
   window.addEventListener('keydown', (event) => {
     // 한글 입력 중에는 key가 'ㄴ'이라서 자판의 자리로 본다.
     if (event.code !== 'KeyS' || event.shiftKey || event.altKey || !(isMac ? event.metaKey : event.ctrlKey)) return;
@@ -274,14 +273,17 @@ function renderStatus(room: RoomStatus | null, connected: boolean, opened: boole
     kept: '연결 중. 쓴 글은 이 기기에 보관했습니다',
     failed: '연결 중. 연결될 때까지 창을 닫지 마세요',
   };
-  const statusText = () => {
-    if (!opened) return problem ? '문서를 열지 못함' : '불러오는 중';
-    if (!connected) return OFFLINE[keeping];
-    if (!room) return '불러오는 중';
-    if (problem) return SAVE.error;
-    return room.isNew && room.save.kind === 'saved' ? '아직 없는 문서입니다. 쓰면 만들어집니다.' : SAVE[room.save.kind];
+  const status = (): [mark: SaveMark, text: string, wordy?: boolean] => {
+    if (!opened) return problem ? ['problem', '문서를 열지 못함'] : ['none', '불러오는 중'];
+    if (!connected) return ['problem', OFFLINE[keeping], true];
+    if (!room) return ['none', '불러오는 중'];
+    if (problem) return ['problem', SAVE.error];
+    const { kind } = room.save;
+    if (room.isNew && kind === 'saved') return ['none', '아직 없는 문서입니다. 쓰면 만들어집니다.', true];
+    return [kind === 'removed' || kind === 'error' ? 'problem' : kind, SAVE[kind]];
   };
-  $('#status').textContent = statusText();
+  const [mark, text, wordy = false] = status();
+  showSave(mark, text, isMac ? '⌘S' : 'Ctrl S', wordy);
   // 서버와도 끊겼으면 지금 쓰는 글이 보관된다고 말할 수 없다.
   const outage = opened && connected ? problem : null;
   $('#outage').hidden = !outage;

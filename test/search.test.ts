@@ -161,7 +161,7 @@ test('맥에서는 ⌘K로 열고 본문에 쓰는 Ctrl K는 건드리지 않는
   await mac.goto(app.url);
   await mac.getByLabel('문서 내용').waitFor();
   await mac.getByText('⌘K').waitFor();
-  expect(await mac.locator('#save').getAttribute('title')).toBe('⌘S');
+  expect(await mac.locator('#save').getAttribute('data-tooltip')).toContain('⌘S');
   await mac.keyboard.press('Control+k');
   expect(await mac.getByLabel('검색어').isVisible()).toBe(false);
   await mac.keyboard.press('Meta+k');
