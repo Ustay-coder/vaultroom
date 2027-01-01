@@ -74,6 +74,8 @@ export function quoteLines(doc: Text, from: number, to: number): QuoteLine[] {
   return lines;
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+
 /** [!info] 대신 보여 주는 그림과 이름. */
 export class QuoteTitle extends WidgetType {
   constructor(
@@ -87,8 +89,14 @@ export class QuoteTitle extends WidgetType {
   }
   toDOM() {
     const title = document.createElement('span');
-    title.innerHTML = `<svg class="vr-callout-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[this.kind]}"/></svg>`;
-    title.append(this.label);
+    const icon = document.createElementNS(SVG, 'svg');
+    icon.setAttribute('class', 'vr-callout-icon');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', ICONS[this.kind]);
+    icon.append(path);
+    title.append(icon, this.label);
     return title;
   }
   override ignoreEvent() {

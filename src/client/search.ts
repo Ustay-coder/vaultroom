@@ -5,10 +5,9 @@ import { docUrl } from './docs.ts';
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const TYPING_MS = 200;
 const READING_MS = 1000;
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** 문서 이름과 내용 검색. top은 화면에 보이지 않는 맨 위 폴더. */
-export function setupSearch(top: string) {
+export function setupSearch(top: string, isMac: boolean) {
   const dialog = $<HTMLDialogElement>('#search-dialog');
   const input = $<HTMLInputElement>('#search-input');
   const list = $('#search-results');

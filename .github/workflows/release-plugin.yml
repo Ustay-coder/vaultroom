@@ -25,6 +25,6 @@ jobs:
       - uses: actions/attest-build-provenance@v3
         with:
           subject-path: dist-plugin/*
-      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" dist-plugin/main.js dist-plugin/manifest.json dist-plugin/styles.css
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME" dist-plugin/main.js dist-plugin/manifest.json dist-plugin/styles.css
         env:
           GH_TOKEN: ${{ github.token }}

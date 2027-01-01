@@ -155,6 +155,20 @@ test('단축키로 열고 키보드로 골라 문서를 연다', async () => {
   expect(new URL(page.url()).searchParams.get('doc')).toBe('회사/인사/채용 계획.md');
 });
 
+test('맥에서는 ⌘K로 열고 본문에 쓰는 Ctrl K는 건드리지 않는다', async () => {
+  const userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36';
+  const mac = await (await browser.newContext({ storageState: await page.context().storageState(), userAgent })).newPage();
+  await mac.goto(app.url);
+  await mac.getByLabel('문서 내용').waitFor();
+  await mac.getByText('⌘K').waitFor();
+  expect(await mac.locator('#save').getAttribute('title')).toBe('⌘S');
+  await mac.keyboard.press('Control+k');
+  expect(await mac.getByLabel('검색어').isVisible()).toBe(false);
+  await mac.keyboard.press('Meta+k');
+  await mac.getByLabel('검색어').waitFor();
+  await mac.context().close();
+});
+
 test('이름에 적힌 여러 꼴의 날짜를 읽는다', () => {
   expect(['2026-12-07 회의', '회의 2026.1.5', '20261207_1', '261207 회의', '202612 정산', '2026년 3월 2일', '2026-12 정산'].map(nameDate)).toEqual(['20261207', '20260105', '20261207', '20261207', '20261200', '20260302', '20261200']);
   expect(['회의', '2026 계획', '2026-123', '제품 123456', '20269999'].map(nameDate)).toEqual(['', '', '', '', '']);

@@ -29,7 +29,8 @@ import { setupImport } from './import.ts';
 import { linkSuggestions } from './wikilinks.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+/** 단축키가 ⌘인 기기인지. 서버가 세션과 함께 알려 준다. */
+let isMac = false;
 /** 이만큼 지나도 문서가 안 열리면 빈 화면으로 오해하지 않게 알린다. */
 const SLOW_MS = 5_000;
 const COLORS = ['#c2410c', '#0f766e', '#7c3aed', '#be185d', '#1d4ed8', '#4d7c0f'];
@@ -38,13 +39,14 @@ async function start() {
   const res = await fetch('/api/session');
   if (res.status === 401) return showLogin(((await res.json()) as { login: string }).login);
   if (!res.ok) return void (document.body.textContent = await res.text());
-  const { name, admin, defaultDoc, folder, importRepo } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string; importRepo: string | null };
+  const { name, admin, defaultDoc, folder, importRepo, mac } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string; importRepo: string | null; mac: boolean };
+  isMac = mac;
   $('#app').hidden = false;
   setupHeader();
   $('#logout').onclick = async () => {
     if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload();
   };
-  setupSearch(folder);
+  setupSearch(folder, isMac);
   setupDeleted(folder);
   setupAgents();
   if (admin) setupMembers();
