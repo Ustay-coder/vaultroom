@@ -245,6 +245,14 @@ export class Vault extends DurableObject<Env> {
     return this.#imports.find(token);
   }
 
+  addExportKey(by: Importer): Promise<string> {
+    return this.#imports.addExportKey(by);
+  }
+
+  findExporter(key: string): Promise<Importer | null> {
+    return this.#imports.findExporter(key);
+  }
+
   /** 옵시디언의 파일 목록을 받아 무엇을 보내야 하는지 알려 준다. */
   planImport(text: string): Promise<Result<ImportPlan>> {
     return this.#enqueue(async () => {

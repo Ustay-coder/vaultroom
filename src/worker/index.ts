@@ -3,26 +3,30 @@ import { cleanName, finishLogin, startLogin } from './google.ts';
 import { admins, companyDomain, roleOf, type Role } from './members.ts';
 import { keyMatches, readSession, SESSION_COOKIE, sessionCookie, type Session } from './session.ts';
 import type { MemberList } from '../shared/protocol.ts';
+import type { GitStore } from './gitstore.ts';
 import { serveImport } from './import.ts';
 import { serveMcp } from './mcp.ts';
 import type { DocRoom } from './room.ts';
-import { openStore, roomName, storeLabel, storeProblem, vaultName } from './site.ts';
+import { isOwn, openStore, ownStore, roomName, storeLabel, storeProblem, vaultName } from './site.ts';
 import { RemoteError } from './store.ts';
 import type { Vault } from './vault.ts';
 
 export { DocRoom } from './room.ts';
+export { GitStore } from './gitstore.ts';
 export { Vault } from './vault.ts';
 
 export interface Env {
   ASSETS: Fetcher;
   DOC_ROOM: DurableObjectNamespace<DocRoom>;
   VAULT: DurableObjectNamespace<Vault>;
+  GIT_STORE: DurableObjectNamespace<GitStore>;
   GITHUB_API_URL: string;
   /** 이전할 때 묶음을 올리는 Git 주소. */
   GITHUB_GIT_URL: string;
   GITHUB_REPO: string;
   GITHUB_BRANCH: string;
-  GITHUB_TOKEN: string;
+  /** GITHUB_REPO와 함께 비우면 문서를 Vaultroom에 직접 둔다. */
+  GITHUB_TOKEN?: string;
   /** 웹에 보여 줄 폴더. 비워 두면 저장소 전체. */
   VAULT_FOLDER: string;
   /** 웹에서 올린 그림을 둘 폴더. './'로 시작하면 문서가 있는 폴더부터 센다. */
@@ -51,6 +55,7 @@ export default {
     if ('problem' in setup) return new Response(setup.problem, { status: 503 });
     // 옵시디언의 요청은 출처가 이 사이트가 아니다. 쿠키를 보지 않으므로 다른 사이트가 불러도 얻는 것이 없다.
     if (url.pathname.startsWith('/api/import/')) return serveImport(request, env, url);
+    if (url.pathname.startsWith('/vault.git/')) return serveGit(request, env);
     // 다른 사이트가 로그인된 브라우저를 빌려 편집하지 못하게 한다.
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return new Response('forbidden', { status: 403 });
@@ -74,12 +79,22 @@ export default {
     if (url.pathname === '/api/session') {
       // 기본 문서를 옮겼어도 첫 화면에서 열리게 지금 경로로 알려 준다.
       const defaultDoc = await env.VAULT.getByName(vaultName(env)).currentPath(env.DEFAULT_DOC);
-      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? storeLabel(env) : null, mac: /Mac|iPhone|iPad/.test(request.headers.get('user-agent') ?? '') });
+      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? storeLabel(env) : null, canExport: canImport && isOwn(env), mac: /Mac|iPhone|iPad/.test(request.headers.get('user-agent') ?? '') });
     }
     if (url.pathname === '/api/members') return role === 'admin' ? members(request, env, name) : new Response('관리자만 볼 수 있습니다', { status: 403 });
     if (url.pathname === '/api/import-code' && request.method === 'POST') {
       if (!canImport) return new Response('관리자만 볼트를 옮길 수 있습니다', { status: 403 });
       return Response.json({ code: await env.VAULT.getByName(vaultName(env)).addImportCode({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (url.pathname === '/api/export-key' || url.pathname === '/api/export.zip') {
+      if (!isOwn(env)) return new Response('not found', { status: 404 });
+      // 웹에 보여 주지 않는 폴더와 지운 글까지 들어 있다.
+      if (!canImport) return new Response('관리자만 문서를 꺼낼 수 있습니다', { status: 403 });
+      if (url.pathname === '/api/export.zip' && request.method === 'GET') return ownStore(env).fetch(new Request(url));
+      if (url.pathname === '/api/export-key' && request.method === 'POST') {
+        return Response.json({ key: await env.VAULT.getByName(vaultName(env)).addExportKey({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
+      }
+      return new Response('bad request', { status: 400 });
     }
     if (url.pathname === '/api/docs') return docs(request, env, name);
     if (url.pathname === '/api/deleted') return deleted(request, env, name);
@@ -94,6 +109,19 @@ export default {
     return new Response('not found', { status: 404 });
   },
 } satisfies ExportedHandler<Env>;
+
+/** git clone이 쓰는 주소. 로그인 쿠키 대신, 꺼내기용으로 만든 열쇠를 비밀번호로 받는다. */
+async function serveGit(request: Request, env: Env): Promise<Response> {
+  if (!isOwn(env)) return new Response('not found\n', { status: 404 });
+  const basic = /^Basic (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+  const key = basic && /:(.+)$/.exec(Buffer.from(basic, 'base64').toString())?.[1];
+  const by = key ? await env.VAULT.getByName(vaultName(env)).findExporter(key) : null;
+  // 관리자에서 뺀 사람은 남은 열쇠로도 꺼내지 못한다.
+  if (!by || (by.email !== null && !admins(env).includes(by.email))) {
+    return new Response('주소가 만료됐습니다. Vaultroom의 문서 꺼내기에서 새로 만들어 주세요\n', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="Vaultroom"' } });
+  }
+  return ownStore(env).fetch(request);
+}
 
 type Setup = { login: 'google' | 'key'; secret: string } | { problem: string };
 

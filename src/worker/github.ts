@@ -1,5 +1,4 @@
-import { movedPath, type Move } from '../shared/links.ts';
-import type { Edit } from '../shared/protocol.ts';
+import { addMessage, findLastEdit, landedSaves, saveMessage, type Commit } from './commits.ts';
 import { MAX_BYTES, RemoteError, UnsupportedError, type RemoteDoc, type RemoteFile, type SaveRequest } from './store.ts';
 
 export interface GitHubConfig {
@@ -9,22 +8,6 @@ export interface GitHubConfig {
   token: string;
   repo: string;
   branch: string;
-}
-
-const SAVE_ID = /^Vaultroom-Save: (\S+)$/m;
-const EDITORS = /^편집: (.+)$/m;
-const MOVED = /^(.+?) (폴더 )?이름을 (.+)로 변경$/;
-const REMOVED = /^(.+) 삭제$/;
-const RESTORED = /^(.+) 되살림$/;
-const ADDED = /^.+ 추가$/;
-const IMPORTED = /^옵시디언에서 .+ 옮김$/;
-/** 이름을 여러 번 바꾼 문서에서 거슬러 올라갈 횟수. */
-const MAX_MOVES = 5;
-
-export interface Commit {
-  sha: string;
-  commit: { message: string; author: { name: string; date: string } | null };
-  parents: { sha: string }[];
 }
 
 export class GitHubDoc implements RemoteDoc {
@@ -63,11 +46,10 @@ export class GitHubDoc implements RemoteDoc {
   async write(save: SaveRequest) {
     const bytes = new TextEncoder().encode(save.text);
     if (bytes.length > MAX_BYTES) throw new UnsupportedError('문서가 1MB를 넘어 저장할 수 없습니다');
-    const editors = save.editors.length ? `편집: ${save.editors.join(', ')}\n\n` : '';
     const res = await githubRequest(this.config, this.#contents(), {
       method: 'PUT',
       body: JSON.stringify({
-        message: `${this.path} ${save.baseSha ? '수정' : '추가'}\n\n${editors}Vaultroom-Save: ${save.id}`,
+        message: saveMessage(this.path, save),
         content: encode(bytes),
         branch: this.config.branch,
         ...(save.baseSha ? { sha: save.baseSha } : {}),
@@ -80,69 +62,23 @@ export class GitHubDoc implements RemoteDoc {
   }
 
   async findSaves(ids: string[]) {
-    const query = new URLSearchParams({ sha: this.config.branch, path: this.path, per_page: '100' });
-    const res = await githubRequest(this.config, `/repos/${this.config.repo}/commits?${query}`);
-    if (!res.ok) throw new RemoteError(`GitHub 이력을 읽지 못했습니다 (${res.status})`);
-    const commits = await res.json<{ commit: { message: string } }[]>();
-    const seen = new Set(commits.map((c) => SAVE_ID.exec(c.commit.message)?.[1]));
-    return new Set(ids.filter((id) => seen.has(id)));
+    return landedSaves(ids, await this.#history(this.path, this.config.branch, 100));
   }
 
-  /**
-   * 저장소 기록에서 마지막으로 고친 사람과 시각을 찾는다.
-   * 이름 바꾸기와 그때 따라온 링크 수정, 삭제와 되살리기는 글을 고친 일이 아니라서 건너뛰고, 옮기기 전 경로의 기록을 이어 본다.
-   */
-  async lastEdit(): Promise<Edit | null> {
-    let path = this.path;
-    let from = this.config.branch;
-    let moved: Edit | null = null;
-    for (let i = 0; i <= MAX_MOVES; i++) {
-      const query = new URLSearchParams({ sha: from, path, per_page: '20' });
-      const res = await githubRequest(this.config, `/repos/${this.config.repo}/commits?${query}`);
-      if (!res.ok) throw new RemoteError(`GitHub 이력을 읽지 못했습니다 (${res.status})`);
-      const now = path;
-      for (const commit of await res.json<Commit[]>()) {
-        const { message } = commit.commit;
-        const move = moveOf(message);
-        if (!move && removedBy(message) === null && !isRestore(message)) return editOf(commit);
-        moved ??= editOf(commit);
-        if (!move) continue;
-        path = movedPath(now, { ...move, from: move.to, to: move.from });
-        if (path === now) continue;
-        from = commit.parents[0]?.sha ?? '';
-        break;
-      }
-      if (path === now || !from) break;
-    }
-    return moved;
+  lastEdit() {
+    return findLastEdit(this.path, (path, from) => this.#history(path, from ?? this.config.branch, 20));
+  }
+
+  async #history(path: string, from: string, count: number): Promise<Commit[]> {
+    const query = new URLSearchParams({ sha: from, path, per_page: String(count) });
+    const res = await githubRequest(this.config, `/repos/${this.config.repo}/commits?${query}`);
+    if (!res.ok) throw new RemoteError(`GitHub 이력을 읽지 못했습니다 (${res.status})`);
+    return res.json<Commit[]>();
   }
 
   #contents() {
     return contentsUrl(this.config, this.path);
   }
-}
-
-/** 웹에서 이름을 바꾼 커밋이면 무엇을 옮겼는지. */
-function moveOf(message: string): Move | null {
-  const [, from, folder, to] = MOVED.exec(message.split('\n', 1)[0]!) ?? [];
-  return from && to && EDITORS.test(message) ? { from, to, folder: !!folder } : null;
-}
-
-const byEditor = (message: string, headline: RegExp) => (EDITORS.test(message) ? headline.exec(message.split('\n', 1)[0]!) : null);
-
-/** 웹에서 문서를 지운 커밋이면 그 경로. */
-export const removedBy = (message: string): string | null => byEditor(message, REMOVED)?.[1] ?? null;
-const isRestore = (message: string) => byEditor(message, RESTORED) !== null;
-
-/** 웹에서 올린 커밋인가. 문서가 지워지는 웹 커밋은 removedBy로 알 수 있는 것뿐이다. */
-export const isOurs = (message: string) =>
-  SAVE_ID.test(message) || moveOf(message) !== null || [REMOVED, RESTORED, ADDED, IMPORTED].some((headline) => byEditor(message, headline));
-
-/** 웹에서 저장한 커밋의 작성자는 토큰 주인이라, 메시지에 적은 이름을 쓴다. */
-export function editOf({ commit }: Commit): (Edit & { at: number }) | null {
-  if (!commit.author) return null;
-  const names = isOurs(commit.message) ? (EDITORS.exec(commit.message)?.[1]?.split(', ') ?? []) : [commit.author.name];
-  return { names, at: Date.parse(commit.author.date) };
 }
 
 export const contentsUrl = (config: GitHubConfig, path: string) => `/repos/${config.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
@@ -151,7 +87,7 @@ export const contentsUrl = (config: GitHubConfig, path: string) => `/repos/${con
 export async function addFile(config: GitHubConfig, path: string, bytes: Uint8Array, editor: string): Promise<boolean> {
   const res = await githubRequest(config, contentsUrl(config, path), {
     method: 'PUT',
-    body: JSON.stringify({ message: `${path} 추가\n\n편집: ${editor}`, content: encode(bytes), branch: config.branch }),
+    body: JSON.stringify({ message: addMessage(path, editor), content: encode(bytes), branch: config.branch }),
   });
   if (res.status === 409 || res.status === 422) return false;
   if (!res.ok) throw new RemoteError(`GitHub에 저장하지 못했습니다 (${res.status})`);

@@ -1,12 +1,9 @@
-import { FileIndex, movedPath, rewriteLinks, type Move } from '../shared/links.ts';
-import { blobId } from '../shared/pack.ts';
-import { pathKey } from '../shared/path.ts';
-import { addFile, contentsUrl, decodeBase64, editOf, githubFetch, GitHubDoc, githubRequest, isOurs, removedBy, type Commit, type GitHubConfig } from './github.ts';
-import { isReadableDoc, READ_BATCH, RemoteError, UnsupportedError, type Deletion, type Entry, type StagePush, type Store, type Tree } from './store.ts';
+import { addFile, contentsUrl, decodeBase64, githubFetch, GitHubDoc, githubRequest, type GitHubConfig } from './github.ts';
+import { CommitStore, deletionsOf, isOurs, treeOf, type Change, type Commit } from './commits.ts';
+import { RemoteError, UnsupportedError, type Deletion, type Entry, type StagePush, type Tree } from './store.ts';
 
 /** 트리를 만드는 요청 하나에 넣는 변경 수. 수천 개를 한 번에 넣으면 제한 시간을 넘길 수 있다. */
 const TREE_BATCH = 500;
-const MAX_ROUNDS = 3;
 
 /**
  * 지운 문서를 찾으려고 거슬러 올라갈 커밋 묶음(100개씩)과, 무엇을 지웠는지 하나씩 물어볼 밖의 커밋 수.
@@ -22,16 +19,16 @@ const COMMIT_FILES = 300;
 const FIRST_FILE = '.vaultroom';
 const FIRST_TEXT = 'Vaultroom이 빈 저장소에서 시작하려고 만든 파일입니다. 지워도 됩니다.\n';
 
-const isVisible = (path: string) => path.split('/').every((part) => !part.startsWith('.'));
-
 /** 문서를 GitHub 저장소에 둔다. */
-export class GitHubRepo implements Store {
+export class GitHubRepo extends CommitStore {
   #head: { etag: string; commit: string } | null = null;
   #tree: Tree | null = null;
   /** 밖에서 올린 커밋이 지운 문서. 커밋은 바뀌지 않으므로 한 번만 물어본다. */
   #outside = new Map<string, { paths: string[]; more: boolean }>();
 
-  constructor(private readonly config: GitHubConfig) {}
+  constructor(private readonly config: GitHubConfig) {
+    super();
+  }
 
   doc(path: string) {
     return new GitHubDoc(this.config, path);
@@ -63,40 +60,7 @@ export class GitHubRepo implements Store {
     const body = await this.#json<{ truncated: boolean; tree: Entry[] }>('파일 목록을 읽지', `/git/trees/${commit}?recursive=1`);
     if (body.truncated) throw new UnsupportedError('저장소에 파일이 너무 많아 목록을 만들 수 없습니다');
     const files = body.tree.filter((e) => e.type === 'blob');
-    return (this.#tree = { commit, entries: files.filter((e) => isVisible(e.path)), hidden: files.filter((e) => !isVisible(e.path)) });
-  }
-
-  /** 그사이 다른 커밋이 생기면 처음부터 다시 계산한다. */
-  async rename(move: Move, editor: string, check: (tree: Tree) => void, beforePublish: () => void): Promise<number> {
-    for (let round = 0; round < MAX_ROUNDS; round++) {
-      const tree = await this.tree();
-      check(tree);
-      const edited = await this.#relink(tree, move);
-      const changes: object[] = [];
-      let relinked = 0;
-      for (const { path, mode, sha } of [...tree.entries, ...tree.hidden]) {
-        const to = movedPath(path, move);
-        const content = edited.get(path);
-        if (to !== path) changes.push({ path, mode, type: 'blob', sha: null });
-        else if (content !== undefined) relinked++;
-        if (to !== path || content !== undefined) changes.push({ path: to, mode, type: 'blob', ...(content === undefined ? { sha } : { content }) });
-      }
-      const links = relinked ? `링크를 고친 문서: ${relinked}개\n` : '';
-      const commit = await this.#commit('이름을 바꾸지', tree, changes, `${move.from} ${move.folder ? '폴더 ' : ''}이름을 ${move.to}로 변경\n\n${links}편집: ${editor}`);
-      beforePublish();
-      if (await this.#publish(commit)) return relinked;
-    }
-    throw new RemoteError('저장소가 계속 바뀌어 이름을 바꾸지 못했습니다. 잠시 뒤 다시 해 주세요');
-  }
-
-  async remove(path: string, editor: string, check: (tree: Tree) => void): Promise<void> {
-    for (let round = 0; round < MAX_ROUNDS; round++) {
-      const tree = await this.tree();
-      check(tree);
-      const { mode } = tree.entries.find((e) => e.path === path)!;
-      if (await this.#publish(await this.#commit('문서를 삭제하지', tree, [{ path, mode, type: 'blob', sha: null }], `${path} 삭제\n\n편집: ${editor}`))) return;
-    }
-    throw new RemoteError('저장소가 계속 바뀌어 삭제하지 못했습니다. 잠시 뒤 다시 해 주세요');
+    return (this.#tree = treeOf(commit, files));
   }
 
   /** 옵시디언이나 Git에서 지운 것도 찾는다. */
@@ -117,22 +81,7 @@ export class GitHubRepo implements Store {
       await Promise.all(outside.slice(i, Math.min(i + OUTSIDE_BATCH, MAX_OUTSIDE)).map((c) => this.#readOutside(c.sha)));
     }
 
-    const taken = new Set(tree.entries.map((e) => pathKey(e.path)));
-    const docs: Deletion[] = [];
-    for (const commit of commits) {
-      const parent = commit.parents[0]?.sha;
-      const edit = editOf(commit);
-      if (!parent || !edit) continue;
-      const removed = removedBy(commit.commit.message);
-      const known = removed === null ? this.#outside.get(commit.sha) : { paths: [removed], more: false };
-      if (known?.more) more = true;
-      for (const path of known?.paths ?? []) {
-        if (taken.has(pathKey(path))) continue;
-        taken.add(pathKey(path)); // 여러 번 지웠으면 마지막 것만 보여 준다.
-        docs.push({ path, parent, ...edit });
-      }
-    }
-    return { docs, more };
+    return deletionsOf(commits, tree, more, ({ sha }) => this.#outside.get(sha) ?? null);
   }
 
   async #readOutside(commit: string) {
@@ -140,17 +89,6 @@ export class GitHubRepo implements Store {
     // 이름만 바꾼 파일은 removed가 아니라 renamed로 온다.
     const paths = files.filter((f) => f.status === 'removed' && f.filename.endsWith('.md')).map((f) => f.filename);
     this.#outside.set(commit, { paths, more: files.length >= COMMIT_FILES });
-  }
-
-  async restore({ path, parent }: Deletion, editor: string, check: (tree: Tree) => void): Promise<void> {
-    const encoded = path.split('/').map(encodeURIComponent).join('/');
-    const { sha } = await this.#json<{ sha: string }>('지운 내용을 읽지', `/contents/${encoded}?ref=${parent}`);
-    for (let round = 0; round < MAX_ROUNDS; round++) {
-      const tree = await this.tree();
-      check(tree);
-      if (await this.#publish(await this.#commit('문서를 되살리지', tree, [{ path, mode: '100644', type: 'blob', sha }], `${path} 되살림\n\n편집: ${editor}`))) return;
-    }
-    throw new RemoteError('저장소가 계속 바뀌어 되살리지 못했습니다. 잠시 뒤 다시 해 주세요');
   }
 
   /** 내용은 메모리에 모으지 않고 흘려보낸다. 어느 브랜치를 바꿀지는 여기서 적으므로 보낸 쪽은 다른 브랜치를 건드릴 수 없다. */
@@ -198,54 +136,12 @@ export class GitHubRepo implements Store {
     await this.#request(`/git/refs/heads/${branch}`, { method: 'DELETE' });
   }
 
-  async place(plan: (tree: Tree) => { path: string; sha: string }[], message: (count: number) => string): Promise<void> {
-    for (let round = 0; round < MAX_ROUNDS; round++) {
-      const tree = await this.tree();
-      const files = plan(tree);
-      if (!files.length) return;
-      if (await this.#publish(await this.#commit('파일을 옮기지', tree, files.map(({ path, sha }) => ({ path, mode: '100644', type: 'blob', sha })), message(files.length)))) return;
-    }
-    throw new RemoteError('저장소가 계속 바뀌어 옮기지 못했습니다. 잠시 뒤 다시 눌러 주세요');
-  }
-
-  /** 이름을 바꾸면 내용이 달라지는 문서와 그 새 내용. */
-  async #relink(tree: Tree, move: Move): Promise<Map<string, string>> {
-    const paths = tree.entries.map((e) => e.path);
-    const before = new FileIndex(paths);
-    const after = new FileIndex(paths.map((p) => movedPath(p, move)));
-    const rewrite = (path: string, text: string) => rewriteLinks(text, path, move, before, after);
-
-    const docs = tree.entries.filter(isReadableDoc);
-    const edited = new Map<string, string>();
-    for (let i = 0; i < docs.length; i += READ_BATCH) {
-      const batch = docs.slice(i, i + READ_BATCH);
-      const texts = await this.#readTexts(batch);
-      for (const [n, doc] of batch.entries()) {
-        const text = texts[n];
-        if (text !== null && rewrite(doc.path, text!) === text) continue;
-        // GraphQL은 큰 문서를 자르고 깨진 글자를 바꿔 준다. 고칠 문서가 원본과 다르면 원본 바이트로 다시 읽는다.
-        const exact = text !== null && (await blobId(new TextEncoder().encode(text!))) === doc.sha;
-        const original = exact ? text! : await this.#readBlob(doc);
-        if (original === null) continue;
-        const next = rewrite(doc.path, original);
-        if (next !== original) edited.set(doc.path, next);
-      }
-    }
-    return edited;
-  }
-
-  async texts(docs: Entry[]): Promise<string[]> {
-    const texts = await this.#readTexts(docs);
-    for (const [n, doc] of docs.entries()) texts[n] ??= (await this.#readBlob(doc)) ?? '';
-    return texts as string[];
-  }
-
-  async #readBlob(doc: Entry): Promise<string | null> {
+  protected async exactText(doc: Entry): Promise<string | null> {
     return decodeBase64((await this.#json<{ content: string }>('문서를 읽지', `/git/blobs/${doc.sha}`)).content);
   }
 
   /** 문서마다 요청하면 큰 볼트에서 Worker의 요청 한도를 넘어서 묶어서 읽는다. 온전히 읽지 못한 문서는 null이다. */
-  async #readTexts(docs: Entry[]): Promise<(string | null)[]> {
+  protected async readTexts(docs: Entry[]): Promise<(string | null)[]> {
     const [owner, name] = this.config.repo.split('/');
     const fields = docs.map((doc, n) => `d${n}: object(oid: "${doc.sha}") { ... on Blob { text isTruncated } }`).join('\n');
     const res = await githubRequest(this.config, '/graphql', {
@@ -264,11 +160,21 @@ export class GitHubRepo implements Store {
     });
   }
 
+  protected async shaAt(commit: string, path: string): Promise<string> {
+    return (await this.#json<{ sha: string }>('지운 내용을 읽지', `/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${commit}`)).sha;
+  }
+
+  protected async commit(what: string, tree: Tree, changes: Change[], message: string, beforePublish?: () => void): Promise<boolean> {
+    const commit = await this.#prepare(what, tree, changes, message);
+    beforePublish?.();
+    return this.#publish(commit);
+  }
+
   /** tree에서 changes만 바꾼 커밋을 만든다. publish하기 전에는 아무에게도 보이지 않는다. */
-  async #commit(what: string, tree: Tree, changes: object[], message: string): Promise<string> {
+  async #prepare(what: string, tree: Tree, changes: Change[], message: string): Promise<string> {
     let next = tree.commit;
     for (let i = 0; i < changes.length; i += TREE_BATCH) {
-      next = (await this.#json<{ sha: string }>(what, '/git/trees', { base_tree: next, tree: changes.slice(i, i + TREE_BATCH) })).sha;
+      next = (await this.#json<{ sha: string }>(what, '/git/trees', { base_tree: next, tree: changes.slice(i, i + TREE_BATCH).map((change) => ({ ...change, type: 'blob' })) })).sha;
     }
     return (await this.#json<{ sha: string }>(what, '/git/commits', { message, tree: next, parents: [tree.commit] })).sha;
   }
