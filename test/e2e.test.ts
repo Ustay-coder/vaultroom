@@ -696,10 +696,10 @@ test('목록은 연 문서의 폴더만 펼치고, 다른 문서를 열어도 �
   const folder = (name: string) => list.locator('summary').getByText(name, { exact: true });
   const inList = (name: string) =>
     link(name).evaluate((a) => {
-      const [box, row] = [a.closest('nav')!.getBoundingClientRect(), a.getBoundingClientRect()];
+      const [box, row] = [a.closest('#tree')!.getBoundingClientRect(), a.getBoundingClientRect()];
       return row.top >= box.top && row.bottom <= box.bottom;
     });
-  const scrollTop = () => list.evaluate((nav) => nav.scrollTop);
+  const scrollTop = () => list.locator('#tree').evaluate((tree) => tree.scrollTop);
 
   // 주소로 바로 들어와도 연 문서가 보이고, 관계없는 폴더는 접혀 있다.
   await link('문서 30').waitFor();
@@ -732,11 +732,64 @@ test('목록은 연 문서의 폴더만 펼치고, 다른 문서를 열어도 �
   await menu.click();
   expect(await inList('문서 35')).toBe(true);
   expect(await page.evaluate('scrollY')).toBe(0);
-  await list.evaluate((nav) => (nav.scrollTop = 200));
+  await list.locator('#tree').evaluate((tree) => (tree.scrollTop = 200));
   await page.waitForTimeout(100);
   await menu.click();
   await menu.click();
   expect(await scrollTop()).toBe(200);
+});
+
+test('목록이 길어도 설정은 늘 보이고, 한 창에서 메뉴를 오가며 쓴다', async () => {
+  for (let n = 1; n <= 40; n++) github.push(`목록/가/문서 ${n}.md`, () => `글 ${n}`);
+  const page = await join('지안', '목록/가/문서 30.md');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const panel = (name: string) => page.getByRole('region', { name, exact: true });
+  const focused = () => page.evaluate<string>('document.activeElement.textContent.trim()');
+  const shot = (name: string) => process.env['SCREENSHOT'] && page.waitForTimeout(300).then(() => page.screenshot({ path: process.env['SCREENSHOT']!.replace('.png', `-${name}.png`) }));
+  const inScreen = (name: string) => button(name).evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return el.contains(el.ownerDocument.elementFromPoint(left + width / 2, top + height / 2));
+  });
+  await page.getByRole('navigation', { name: '문서 목록' }).getByRole('link', { name: '문서 30', exact: true }).waitFor();
+  for (const name of ['설정', '새 문서']) expect(await inScreen(name)).toBe(true);
+  await shot('settings-closed');
+
+  await button('설정').click();
+  await panel('에이전트 연결').getByLabel('에이전트 이름').fill('새 봇');
+  await button('토큰 만들기').click();
+  await button('명령 복사').waitFor();
+  await shot('settings-pc');
+  await button('지운 문서').click();
+  await panel('지운 문서').waitFor();
+  expect(await panel('에이전트 연결').isVisible()).toBe(false);
+  // 한 번만 보이는 토큰은 다른 메뉴를 보고 와도 남고, 창을 닫으면 지워진다.
+  await button('에이전트 연결').click();
+  expect(await button('명령 복사').isVisible()).toBe(true);
+  await page.keyboard.press('Escape');
+  await button('명령 복사').waitFor({ state: 'detached' });
+  expect(await focused()).toBe('설정');
+
+  // 휴대폰에서는 메뉴와 내용을 번갈아 보여 준다.
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.getByRole('button', { name: '문서 목록' }).click();
+  expect(await inScreen('설정')).toBe(true);
+  await shot('settings-phone-list');
+  await button('설정').click();
+  expect(await panel('에이전트 연결').isVisible()).toBe(false);
+  await shot('settings-phone-menu');
+  await button('지운 문서').click();
+  await panel('지운 문서').waitFor();
+  expect(await button('에이전트 연결').isVisible()).toBe(false);
+  expect(await focused()).toBe('지운 문서');
+  await shot('settings-phone-panel');
+  await button('설정 메뉴로 돌아가기').click();
+  expect(await focused()).toBe('지운 문서');
+  expect(await button('에이전트 연결').isVisible()).toBe(true);
+  await button('닫기').click();
+  // 눕힌 휴대폰에서도 목록과 설정이 함께 보인다.
+  await page.setViewportSize({ width: 664, height: 360 });
+  expect(await inScreen('설정')).toBe(true);
+  expect(await page.locator('#tree').evaluate((tree) => tree.clientHeight)).toBeGreaterThan(80);
 });
 
 test('이미지를 보여 주고 링크를 누르면 그 문서의 그 자리로 간다', async () => {

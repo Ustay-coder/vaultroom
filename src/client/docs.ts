@@ -42,25 +42,25 @@ export async function showDocs(top: string): Promise<Docs> {
     for (const folder of foldersAbove(path, top)) opened.add(folder);
     keepOpened();
   };
-  const sidebar = $('#sidebar');
+  const tree = $('#tree');
   let scrolled = Number(sessionStorage.getItem(SCROLL_KEY));
   let reveal = false;
-  sidebar.addEventListener('scroll', () => {
-    if (!sidebar.clientHeight) return; // 휴대폰에서 목록을 닫으면 위치가 0이 된다.
-    scrolled = sidebar.scrollTop;
+  tree.addEventListener('scroll', () => {
+    if (!tree.clientHeight) return; // 휴대폰에서 목록을 닫으면 위치가 0이 된다.
+    scrolled = tree.scrollTop;
     sessionStorage.setItem(SCROLL_KEY, String(scrolled));
   });
   /** 보던 위치로 돌아가고, 문서를 막 열었는데 목록에서 안 보이면 보이는 데까지 옮긴다. */
   const place = () => {
-    if (!docs || !sidebar.clientHeight) return;
-    sidebar.scrollTop = scrolled;
+    if (!docs || !tree.clientHeight) return;
+    tree.scrollTop = scrolled;
     if (!reveal) return;
     reveal = false;
-    const link = sidebar.querySelector('[aria-current]');
+    const link = tree.querySelector('[aria-current]');
     if (!link || link.closest('details:not([open])')) return;
-    const [box, row] = [sidebar.getBoundingClientRect(), link.getBoundingClientRect()];
+    const [box, row] = [tree.getBoundingClientRect(), link.getBoundingClientRect()];
     // scrollIntoView는 휴대폰에서 본문까지 함께 움직인다.
-    if (row.top < box.top || row.bottom > box.bottom) sidebar.scrollTop += row.top - box.top - (box.height - row.height) / 2;
+    if (row.top < box.top || row.bottom > box.bottom) tree.scrollTop += row.top - box.top - (box.height - row.height) / 2;
   };
 
   /** 목록에 보이는 폴더. */
@@ -102,7 +102,7 @@ export async function showDocs(top: string): Promise<Docs> {
       }
       return ul;
     };
-    $('#tree').replaceChildren(list(top));
+    tree.replaceChildren(list(top));
     if (reveal) place();
   };
 

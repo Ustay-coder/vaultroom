@@ -1,12 +1,12 @@
 import type { AgentToken } from '../shared/protocol.ts';
 import { confirmButton } from './confirm.ts';
 import { copyBlock } from './copy.ts';
+import { addPanel } from './settings.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
-/** AI 에이전트가 쓸 접속 토큰을 만들고 없애는 창. */
+/** AI 에이전트가 쓸 접속 토큰을 만들고 없애는 설정. */
 export function setupAgents() {
-  const dialog = $<HTMLDialogElement>('#agents-dialog');
   const form = $<HTMLFormElement>('#agents-form');
   const input = $<HTMLInputElement>('#agent-name');
   const error = $('#agents-error');
@@ -33,16 +33,16 @@ export function setupAgents() {
     );
   };
 
-  $('#agents').onclick = () => {
+  addPanel('agents', () => {
     error.textContent = '';
+    void refresh();
+  });
+  // 토큰은 다시 볼 수 없으므로 다른 설정을 보고 와도 남겨 두고, 창을 닫으면 화면에서도 지운다.
+  $('#settings-dialog').addEventListener('close', () => {
+    $('#agent-setup').replaceChildren();
     $('#agent-token').hidden = true;
     form.reset();
-    dialog.showModal();
-    void refresh();
-  };
-  $('#agents-close').onclick = () => dialog.close();
-  // 토큰은 다시 볼 수 없으므로 창을 닫으면 화면에서도 지운다.
-  dialog.addEventListener('close', () => $('#agent-setup').replaceChildren());
+  });
   form.onsubmit = async (event) => {
     event.preventDefault();
     error.textContent = '';

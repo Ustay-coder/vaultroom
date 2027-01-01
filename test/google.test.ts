@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { ACCESS_KEY, startApp } from './app.ts';
+import { ACCESS_KEY, openSetting, startApp } from './app.ts';
 import { startFakeGitHub } from './fake-github.ts';
 import { CLIENT, startFakeGoogle } from './fake-google.ts';
 
@@ -68,7 +68,7 @@ test('회사 계정으로 들어오면 보려던 문서가 열리고 구글 이�
   expect(github.commits.at(-1)!.message).toContain('편집: 지안');
   if (process.env['SCREENSHOT']) await page.screenshot({ path: process.env['SCREENSHOT'].replace('.png', '-google.png') });
 
-  await page.getByRole('button', { name: '로그아웃' }).click();
+  await openSetting(page, '로그아웃');
   await page.getByRole('link', { name: '구글 계정으로 들어가기' }).waitFor();
 });
 
@@ -159,8 +159,8 @@ test('관리자가 추가한 사람은 바로 들어오고, 빼면 열어 둔 �
   await (await signIn(hana)).getByText(refused).waitFor();
 
   const boss = await signIn(admin);
-  await boss.getByRole('button', { name: '구성원 관리' }).click();
-  const dialog = boss.getByRole('dialog', { name: '구성원 관리' });
+  await openSetting(boss, '구성원 관리');
+  const dialog = boss.getByRole('region', { name: '구성원 관리' });
   const list = dialog.getByRole('list', { name: '들어올 수 있는 사람' });
   await list.getByText('guest@gmail.com').waitFor();
   await dialog.getByText('@team.example 회사 계정은').waitFor();
@@ -172,7 +172,10 @@ test('관리자가 추가한 사람은 바로 들어오고, 빼면 열어 둔 �
 
   const page = await signIn(hana);
   await page.getByLabel('문서 내용').waitFor();
+  await page.getByRole('button', { name: '설정', exact: true }).click();
+  await page.getByRole('button', { name: '지운 문서' }).waitFor();
   expect(await page.getByRole('button', { name: '구성원 관리' }).isVisible()).toBe(false);
+  await page.getByRole('button', { name: '닫기' }).click();
   await boss.locator('#people').getByText('하나').waitFor();
   const { token } = (await (await page.request.post(`${app.url}/api/tokens`, { data: { name: '하나봇' } })).json()) as { token: string };
   const mcp = () => fetch(`${app.url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }).then((res) => res.status);

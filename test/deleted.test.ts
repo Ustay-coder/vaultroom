@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { DeletedDocs } from '../src/shared/protocol.ts';
-import { ACCESS_KEY, startApp } from './app.ts';
+import { ACCESS_KEY, openSetting, startApp } from './app.ts';
 import { startFakeGitHub } from './fake-github.ts';
 
 const system = '/usr/bin/google-chrome';
@@ -47,16 +47,16 @@ test('지운 문서를 목록에서 골라 원본 그대로 되살리고, 지운
   const path = '회사/인사/면접.md';
   const original = github.read(path);
   const [page, other] = [await join('지안', '회사/홈.md'), await join('도윤', path)];
-  const dialog = page.getByRole('dialog', { name: '지운 문서' });
-  await page.getByRole('button', { name: '지운 문서' }).click();
+  const dialog = page.getByRole('region', { name: '지운 문서' });
+  await openSetting(page, '지운 문서');
   await dialog.getByText('지운 문서가 없습니다.').waitFor();
-  await dialog.getByRole('button', { name: '닫기' }).click();
+  await page.getByRole('button', { name: '닫기' }).click();
 
   await remove(other, path);
   await other.getByText('이 문서가 삭제됐습니다').waitFor();
   github.remove('회사/밖에서 지운 글.md');
 
-  await page.getByRole('button', { name: '지운 문서' }).click();
+  await openSetting(page, '지운 문서');
   await dialog.getByText('인사 폴더 · 도윤, 방금 삭제').waitFor();
   await dialog.getByText('외부 사람, 방금 삭제').waitFor();
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.deleted-list.png` });
@@ -110,8 +110,8 @@ test('기록이 많으면 다 찾지 못했다고 알린다', async () => {
   await remove(page, '회사/인사/채용.md');
   for (let n = 0; n < 45; n++) github.push('회사/밖.md', () => `${n}`);
   await page.getByRole('button', { name: '문서 목록' }).click();
-  await page.getByRole('button', { name: '지운 문서' }).click();
-  const dialog = page.getByRole('dialog', { name: '지운 문서' });
+  await openSetting(page, '지운 문서');
+  const dialog = page.getByRole('region', { name: '지운 문서' });
   await dialog.getByRole('button', { name: '인사/채용 되살리기' }).waitFor();
   await dialog.getByText('오래된 기록은 다 살펴보지 못했습니다').waitFor();
   if (process.env['SCREENSHOT']) await page.screenshot({ path: `${process.env['SCREENSHOT']}.deleted-phone.png` });

@@ -22,6 +22,7 @@ import { listTab } from './lists.ts';
 import { loadKept, type Kept } from './kept.ts';
 import { rejoinOffline, type Keeping } from './reconnect.ts';
 import { setupSearch } from './search.ts';
+import { setupSettings } from './settings.ts';
 import { showEdit } from './edited.ts';
 import { overlapMarks, showOverlaps } from './overlaps.ts';
 import { chosen, showUnsent } from './unsent.ts';
@@ -47,6 +48,7 @@ async function start() {
     if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload();
   };
   setupSearch(folder, isMac);
+  setupSettings();
   setupDeleted(folder);
   setupAgents();
   if (admin) setupMembers();

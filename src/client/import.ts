@@ -1,20 +1,14 @@
+import { addPanel, openSettings } from './settings.ts';
+
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
-/** 옵시디언 플러그인을 이 사이트에 연결하는 창. 볼트를 옮길 수 있는 사람에게만 보인다. */
+/** 옵시디언 플러그인을 이 사이트에 연결하는 설정. 볼트를 옮길 수 있는 사람에게만 보인다. */
 export function setupImport(repo: string) {
-  const dialog = $<HTMLDialogElement>('#import-dialog');
   const submit = $<HTMLButtonElement>('#import-open');
   const [error, note] = [$('#import-error'), $('#import-note')];
-  const show = () => {
-    error.textContent = note.textContent = '';
-    dialog.showModal();
-  };
-
-  for (const id of ['#import', '#first-import']) {
-    $(id).hidden = false;
-    $(id).onclick = show;
-  }
-  $('#import-close').onclick = () => dialog.close();
+  addPanel('import', () => (error.textContent = note.textContent = ''));
+  $('#first-import').hidden = false;
+  $('#first-import').onclick = () => openSettings('import');
   submit.onclick = async () => {
     error.textContent = note.textContent = '';
     submit.disabled = true;
@@ -31,5 +25,5 @@ export function setupImport(repo: string) {
   if (!here.searchParams.has('import')) return;
   here.searchParams.delete('import');
   history.replaceState(null, '', here);
-  show();
+  openSettings('import');
 }
