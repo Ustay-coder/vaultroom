@@ -1,3 +1,4 @@
+import { setupBackup } from './backup.ts';
 import { copyBlock } from './copy.ts';
 import { addPanel } from './settings.ts';
 
@@ -7,7 +8,9 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 export function setupExport() {
   const submit = $<HTMLButtonElement>('#export-key');
   const [error, command] = [$('#export-error'), $('#export-command')];
+  const showBackup = setupBackup();
   addPanel('export', () => {
+    showBackup();
     error.textContent = '';
     command.replaceChildren();
   });

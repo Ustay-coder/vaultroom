@@ -46,6 +46,8 @@ export interface Env {
   SAVE_IDLE_MS: string;
   SAVE_MAX_WAIT_MS: string;
   POLL_MS: string;
+  /** 글이 바뀌고 자동 백업을 보낼 때까지. */
+  BACKUP_IDLE_MS: string;
 }
 
 export default {
@@ -86,10 +88,11 @@ export default {
       if (!canImport) return new Response('관리자만 볼트를 옮길 수 있습니다', { status: 403 });
       return Response.json({ code: await env.VAULT.getByName(vaultName(env)).addImportCode({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
     }
-    if (url.pathname === '/api/export-key' || url.pathname === '/api/export.zip') {
+    if (['/api/export-key', '/api/export.zip', '/api/backup'].includes(url.pathname)) {
       if (!isOwn(env)) return new Response('not found', { status: 404 });
       // 웹에 보여 주지 않는 폴더와 지운 글까지 들어 있다.
       if (!canImport) return new Response('관리자만 문서를 꺼낼 수 있습니다', { status: 403 });
+      if (url.pathname === '/api/backup') return backup(request, env);
       if (url.pathname === '/api/export.zip' && request.method === 'GET') return ownStore(env).fetch(new Request(url));
       if (url.pathname === '/api/export-key' && request.method === 'POST') {
         return Response.json({ key: await env.VAULT.getByName(vaultName(env)).addExportKey({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
@@ -213,6 +216,20 @@ async function members(request: Request, env: Env, name: string) {
     return new Response(null, { status: 204 });
   }
   return new Response('bad request', { status: 400 });
+}
+
+/** 자동 백업의 상태(GET), 켜기(PUT), 지금 보내기(POST), 끄기(DELETE). 늘 바뀐 뒤의 상태를 돌려준다. */
+async function backup(request: Request, env: Env) {
+  const store = ownStore(env);
+  if (request.method === 'PUT') {
+    const body = await request.json<{ url?: unknown; token?: unknown }>().catch(() => null);
+    if (typeof body?.url !== 'string' || typeof body.token !== 'string' || body.url.length + body.token.length > 5000) return new Response('bad request', { status: 400 });
+    const problem = await store.setBackup(body.url, body.token);
+    if (problem) return new Response(problem, { status: 400 });
+  } else if (request.method === 'POST') await store.backupNow();
+  else if (request.method === 'DELETE') await store.stopBackup();
+  else if (request.method !== 'GET') return new Response('bad request', { status: 400 });
+  return Response.json(await store.backupStatus());
 }
 
 async function addImage(request: Request, env: Env, url: URL, name: string) {

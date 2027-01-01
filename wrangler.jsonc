@@ -37,6 +37,7 @@
     "DEFAULT_DOC": "index.md",
     "SAVE_IDLE_MS": "30000",
     "SAVE_MAX_WAIT_MS": "300000",
-    "POLL_MS": "15000"
+    "POLL_MS": "15000",
+    "BACKUP_IDLE_MS": "600000"
   }
 }

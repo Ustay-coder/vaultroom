@@ -1,9 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
+import { Backup } from './backup.ts';
 import type { Commit } from './commits.ts';
 import type { Env } from './index.ts';
-import { serveClone, streamOf, zipFiles } from './export.ts';
+import { serveClone, streamOf, zipFiles, type History } from './export.ts';
 import { BadPack, BLOB, COMMIT, isFolder, Objects, TREE, type TreeEntry } from './objects.ts';
 import type { Entry } from './store.ts';
+import type { BackupStatus } from '../shared/protocol.ts';
 
 /** 폴더를 펼쳐 기억해 둘 항목 수. */
 const MAX_CACHED = 50_000;
@@ -26,12 +28,14 @@ type CommitRow = { id: string; parent: string | null; message: string; author: s
  */
 export class GitStore extends DurableObject<Env> {
   readonly #objects: Objects;
+  readonly #backup: Backup;
   #folders = new Map<string, TreeEntry[]>();
   #cached = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.#objects = new Objects(ctx.storage);
+    this.#backup = new Backup(ctx.storage, this.#objects, () => this.#history(), Number(env.BACKUP_IDLE_MS));
     const { sql } = ctx.storage;
     sql.exec('CREATE TABLE IF NOT EXISTS commits (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, parent TEXT, message TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL)');
     sql.exec('CREATE TABLE IF NOT EXISTS changes (path TEXT NOT NULL, seq INTEGER NOT NULL, removed INTEGER NOT NULL, PRIMARY KEY (path, seq)) WITHOUT ROWID');
@@ -106,6 +110,7 @@ export class GitStore extends DurableObject<Env> {
       if (error instanceof Conflict) return 'conflict';
       throw error;
     }
+    this.ctx.waitUntil(this.#backup.changed());
     return 'ok';
   }
 
@@ -172,6 +177,26 @@ export class GitStore extends DurableObject<Env> {
     });
   }
 
+  backupStatus(): BackupStatus {
+    return this.#backup.status();
+  }
+
+  setBackup(url: string, token: string): Promise<string | null> {
+    return this.#backup.set(url, token);
+  }
+
+  async backupNow() {
+    await this.#backup.now();
+  }
+
+  async stopBackup() {
+    await this.#backup.stop();
+  }
+
+  override alarm() {
+    return this.#backup.run();
+  }
+
   /** 통째로 꺼내기. 꺼내도 되는 사람인지는 Worker가 먼저 확인한다. */
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
@@ -179,7 +204,11 @@ export class GitStore extends DurableObject<Env> {
       const head = this.#head();
       return zipFiles(this.#objects, this.#files(head), this.#commit(head)!.at);
     }
-    return serveClone(request, this.#objects, {
+    return serveClone(request, this.#objects, this.#history());
+  }
+
+  #history(): History {
+    return {
       head: this.#head(),
       has: (id) => this.#seq(id) !== null,
       between: (after, to) =>
@@ -189,7 +218,7 @@ export class GitStore extends DurableObject<Env> {
           .map(({ id }) => id),
       rootOf: (id) => this.#rootOf(id),
       latest: (ids) => ids.reduce<string | null>((best, id) => (best === null || this.#seq(id)! > this.#seq(best)! ? id : best), null),
-    });
+    };
   }
 
   #head(): string {
