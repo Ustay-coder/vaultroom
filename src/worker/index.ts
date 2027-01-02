@@ -28,6 +28,8 @@ export interface Env {
   /** GITHUB_REPO와 함께 비우면 문서를 Vaultroom에 직접 둔다. */
   GITHUB_TOKEN?: string;
   /** 웹에 보여 줄 폴더. 비워 두면 저장소 전체. */
+  /** vaultroom이면 GITHUB_REPO에서 옮겨 온 문서를 직접 둔다. */
+  STORE: string;
   VAULT_FOLDER: string;
   /** 웹에서 올린 그림을 둘 폴더. './'로 시작하면 문서가 있는 폴더부터 센다. */
   ATTACHMENT_FOLDER: string;
@@ -81,12 +83,20 @@ export default {
     if (url.pathname === '/api/session') {
       // 기본 문서를 옮겼어도 첫 화면에서 열리게 지금 경로로 알려 준다.
       const defaultDoc = await env.VAULT.getByName(vaultName(env)).currentPath(env.DEFAULT_DOC);
-      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? storeLabel(env) : null, canExport: canImport && isOwn(env), mac: /Mac|iPhone|iPad/.test(request.headers.get('user-agent') ?? '') });
+      return Response.json({ name, admin: role === 'admin', defaultDoc, folder: folderPrefix(env.VAULT_FOLDER), importRepo: canImport ? storeLabel(env) : null, canExport: canImport && isOwn(env), canMove: canImport && !isOwn(env), mac: /Mac|iPhone|iPad/.test(request.headers.get('user-agent') ?? '') });
     }
     if (url.pathname === '/api/members') return role === 'admin' ? members(request, env, name) : new Response('관리자만 볼 수 있습니다', { status: 403 });
     if (url.pathname === '/api/import-code' && request.method === 'POST') {
       if (!canImport) return new Response('관리자만 볼트를 옮길 수 있습니다', { status: 403 });
       return Response.json({ code: await env.VAULT.getByName(vaultName(env)).addImportCode({ name, email: session.email ?? null }) }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (url.pathname === '/api/move') {
+      if (isOwn(env)) return new Response('not found', { status: 404 });
+      if (!canImport) return new Response('관리자만 문서를 옮길 수 있습니다', { status: 403 });
+      const store = ownStore(env);
+      if (request.method === 'POST') await store.startMove();
+      else if (request.method !== 'GET') return new Response('bad request', { status: 400 });
+      return Response.json(await store.moveStatus());
     }
     if (['/api/export-key', '/api/export.zip', '/api/backup', '/api/devices'].includes(url.pathname)) {
       if (!isOwn(env)) return new Response('not found', { status: 404 });

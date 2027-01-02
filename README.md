@@ -57,7 +57,18 @@ npm run dev
 
 GitHub에 두려면 문서용 저장소를 이 코드 저장소와 따로 만듭니다. 조직 문서라면 비공개로 두세요. 막 만든 빈 저장소여도 됩니다. 처음 들어갈 때 숨김 파일 `.vaultroom`을 커밋해 브랜치를 만듭니다. 그 저장소 하나에만 접근하는 [세분화된 액세스 토큰](https://github.com/settings/personal-access-tokens/new)을 Contents 읽기와 쓰기 권한으로 만들어 `GITHUB_TOKEN`에 넣고, `GITHUB_REPO`에 `소유자/저장소`를 적습니다.
 
-쓰던 사이트에서 두는 곳을 바꾸면 문서, 구성원, 에이전트 토큰이 빈 사이트로 보입니다. 저절로 옮겨 주지 않으며, 설정을 되돌리면 다시 나옵니다.
+쓰던 사이트에서 `GITHUB_REPO`를 바꾸거나 지우면 문서, 구성원, 에이전트 토큰이 빈 사이트로 보입니다. 설정을 되돌리면 다시 나옵니다.
+
+### GitHub에서 옮겨 오기
+
+GitHub에 두던 문서를 기록까지 Vaultroom에 직접 두게 바꿀 수 있습니다. 구성원, 에이전트 토큰, 편집 중이던 글은 그대로입니다.
+
+1. 관리자의 **설정** > **GitHub에서 옮겨 오기**에서 **기록 가져오기**를 누릅니다. 이때는 읽기만 하며, 사이트는 계속 GitHub에 저장합니다.
+2. 옵시디언이나 Git에서 쓰던 글은 모두 GitHub에 push합니다.
+3. `.prod.vars`에 `STORE=vaultroom`을 적고 `npm run deploy`를 실행합니다. 1번 뒤에 바뀐 글은 이때 마저 가져옵니다. `GITHUB_REPO`와 `GITHUB_TOKEN`은 지우지 마세요. 지우면 빈 사이트로 보입니다.
+4. 옵시디언이나 Git을 쓰는 컴퓨터는 **내 컴퓨터와 동기화**에서 연결하고, 받은 폴더를 새로 만드는 대신 쓰던 폴더에서 `git remote set-url origin <주소>`를 실행합니다. 주소는 `git clone` 명령에 나온 것입니다. 기록이 같아 그대로 이어집니다.
+
+옮긴 뒤에 쓴 글은 원래 GitHub 저장소로도 [자동 백업](#다른-git-저장소로-자동-백업)합니다(`main` 브랜치일 때). 이때부터 그 저장소에는 직접 push하지 마세요. 되돌리려면 **지금 백업**을 눌러 마지막 글까지 보낸 것을 확인하고, `STORE`를 지워 다시 배포합니다. 그 뒤 다시 옮길 때는 1번부터 합니다.
 
 ## 문서 꺼내기
 
@@ -201,6 +212,7 @@ push하지 않은 글, 이름이 겹치는 파일, 웹에서 열 수 없는 문�
 | `src/worker/gitstore.ts`, `objects.ts` | 문서와 기록을 Git 형식으로 보관하는 Durable Object입니다. |
 | `src/worker/export.ts` | `git clone`과 ZIP으로 꺼내는 요청에 답합니다. |
 | `src/worker/receive.ts` | 밖에서 `git push`로 올린 글을 확인합니다. |
+| `src/worker/move.ts` | GitHub에 두던 문서를 기록까지 옮겨 옵니다. |
 | `src/worker/backup.ts` | 바뀐 글을 다른 Git 저장소로 push합니다. |
 | `src/worker/mcp.ts` | 에이전트가 쓰는 MCP 서버입니다. 사람과 같은 편집 서버를 거쳐 문서를 고칩니다. |
 | `src/worker/search.ts` | 문서 내용을 Durable Object의 SQLite에 두고 검색합니다. 바뀐 문서만 다시 읽습니다. |

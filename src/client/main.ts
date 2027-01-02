@@ -14,6 +14,7 @@ import { livePreview, refreshPreview, type Link } from './preview.ts';
 import { docUrl, showDocs, type Docs } from './docs.ts';
 import { setupHeader, showPeople, showSave, showTitle, type SaveMark } from './header.ts';
 import { setupAgents } from './agents.ts';
+import { setupMove } from './move.ts';
 import { setupDevices } from './devices.ts';
 import { setupDeleted } from './deleted.ts';
 import { setupMembers } from './members.ts';
@@ -42,7 +43,7 @@ async function start() {
   const res = await fetch('/api/session');
   if (res.status === 401) return showLogin(((await res.json()) as { login: string }).login);
   if (!res.ok) return void (document.body.textContent = await res.text());
-  const { name, admin, defaultDoc, folder, importRepo, canExport, mac } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string; importRepo: string | null; canExport: boolean; mac: boolean };
+  const { name, admin, defaultDoc, folder, importRepo, canExport, canMove, mac } = (await res.json()) as { name: string; admin: boolean; defaultDoc: string; folder: string; importRepo: string | null; canExport: boolean; canMove: boolean; mac: boolean };
   isMac = mac;
   $('#app').hidden = false;
   setupHeader();
@@ -55,6 +56,7 @@ async function start() {
   setupAgents();
   if (admin) setupMembers();
   if (importRepo !== null) setupImport(importRepo);
+  if (canMove) setupMove();
   if (canExport) {
     setupDevices();
     setupExport();

@@ -4,6 +4,8 @@
 GITHUB_TOKEN=
 GITHUB_REPO=
 #GITHUB_BRANCH=main
+# GitHub에 두던 문서를 Vaultroom으로 옮길 때만 적는다. README의 "GitHub에서 옮겨 오기"를 먼저 읽는다.
+#STORE=vaultroom
 DEFAULT_DOC=index.md
 # 한 폴더만 보여 주려면 폴더 이름을 적습니다. 비우면 전체입니다.
 VAULT_FOLDER=
