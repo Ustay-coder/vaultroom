@@ -5,8 +5,10 @@ import type { Env } from './index.ts';
 import { serveClone, streamOf, zipFiles, type History } from './export.ts';
 import { BadPack, BLOB, COMMIT, isFolder, Objects, PushRefused, TREE, type TreeEntry } from './objects.ts';
 import { changesOf, checkTree, diffTrees, newCommits, serveReceive } from './receive.ts';
+import { Mover } from './move.ts';
+import { isMoved } from './site.ts';
 import type { Entry } from './store.ts';
-import type { BackupStatus } from '../shared/protocol.ts';
+import type { BackupStatus, MoveStatus } from '../shared/protocol.ts';
 
 /** 폴더를 펼쳐 기억해 둘 항목 수. */
 const MAX_CACHED = 50_000;
@@ -23,6 +25,9 @@ export type Outcome = 'ok' | 'stale' | 'conflict';
 /** 올려도 되는 사람이면 Worker가 붙인다. */
 export const CAN_PUSH = 'x-vaultroom-can-push';
 
+/** 파일 하나를 여는 주소. 밖에서 온 요청은 이 주소로 오지 않는다. RPC로 스트림을 돌려주면 다 읽어도 기록에 취소된 것으로 남는다. */
+export const OPEN = '/open';
+
 type CommitRow = { id: string; parent: string | null; message: string; author: string; at: number };
 
 /**
@@ -33,6 +38,7 @@ type CommitRow = { id: string; parent: string | null; message: string; author: s
 export class GitStore extends DurableObject<Env> {
   readonly #objects: Objects;
   readonly #backup: Backup;
+  readonly #mover: Mover;
   #folders = new Map<string, TreeEntry[]>();
   #cached = 0;
 
@@ -40,6 +46,12 @@ export class GitStore extends DurableObject<Env> {
     super(ctx, env);
     this.#objects = new Objects(ctx.storage);
     this.#backup = new Backup(ctx.storage, this.#objects, () => this.#history(), Number(env.BACKUP_IDLE_MS));
+    this.#mover = new Mover(ctx.storage, this.#objects, env, {
+      head: () => this.#head(),
+      has: (commit) => this.#seq(commit) !== null,
+      count: () => ctx.storage.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM commits').one().n,
+      accept: (from, to) => this.#accept(from, to),
+    });
     const { sql } = ctx.storage;
     sql.exec('CREATE TABLE IF NOT EXISTS commits (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, parent TEXT, message TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL)');
     // 처음 만든 표에는 합친 커밋의 나머지 부모가 없다.
@@ -49,6 +61,13 @@ export class GitStore extends DurableObject<Env> {
     sql.exec('CREATE TABLE IF NOT EXISTS staged (branch TEXT PRIMARY KEY, id TEXT NOT NULL)');
     if (!sql.exec('SELECT 1 FROM commits LIMIT 1').toArray().length) {
       ctx.storage.transactionSync(() => this.#record(this.#objects.putTree([]), null, 'Vaultroom 시작', 'Vaultroom', []));
+    }
+    // 다 옮기기 전에는 아무 요청도 받지 않는다. 실패하면 다음 요청 때 다시 한다.
+    if (isMoved(env)) {
+      void ctx.blockConcurrencyWhile(async () => {
+        // 되돌릴 수 있게 그 뒤에 쓴 글도 GitHub에 남긴다.
+        if ((await this.#mover.finish()) && env.GITHUB_BRANCH === 'main') await this.#backup.set(`${env.GITHUB_GIT_URL.replace('://', '://x-access-token@')}/${env.GITHUB_REPO}.git`, env.GITHUB_TOKEN!);
+      });
     }
   }
 
@@ -81,12 +100,6 @@ export class GitStore extends DurableObject<Env> {
       if (size <= MAX_READ_BYTES) total += size;
     }
     return found;
-  }
-
-  open(path: string): ReadableStream | null {
-    const entry = this.#at(this.#head(), path);
-    if (!entry) return null;
-    return streamOf(this.#objects.zipped(entry.id)).pipeThrough(new DecompressionStream('deflate'));
   }
 
   /** 파일 하나가 base 그대로일 때만 바꾼다. base가 null이면 없을 때만 만든다. 다른 파일이 바뀐 것은 상관없다. */
@@ -205,13 +218,27 @@ export class GitStore extends DurableObject<Env> {
     await this.#backup.stop();
   }
 
-  override alarm() {
-    return this.#backup.run();
+  moveStatus(): MoveStatus {
+    return this.#mover.status();
   }
 
-  /** 통째로 꺼내기. 꺼내도 되는 사람인지는 Worker가 먼저 확인한다. */
+  async startMove() {
+    await this.#mover.start();
+  }
+
+  override async alarm() {
+    await this.#mover.run();
+    await this.#backup.run();
+  }
+
+  /** 흘려보낼 만큼 큰 것을 꺼낸다. 꺼내도 되는 사람인지는 Worker가 먼저 확인한다. */
   override async fetch(request: Request): Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
+    if (pathname === OPEN) {
+      const entry = this.#at(this.#head(), searchParams.get('path')!);
+      if (!entry) return new Response(null, { status: 404 });
+      return new Response(streamOf(this.#objects.zipped(entry.id)).pipeThrough(new DecompressionStream('deflate')));
+    }
     if (pathname === '/api/export.zip') {
       const head = this.#head();
       return zipFiles(this.#objects, this.#files(head), this.#commit(head)!.at);

@@ -152,6 +152,7 @@
           <button id="agents" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13v1M15 13v1" /></svg>에이전트 연결</button>
           <button id="members" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-4 3-6 6.5-6s5.9 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3.2 2.7 3.5 5.5" /></svg>구성원 관리</button>
           <button id="import" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>옵시디언에서 가져오기</button>
+          <button id="move" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h11M11 3l4 4-4 4M20 17H9M13 13l-4 4 4 4" /></svg>GitHub에서 옮겨 오기</button>
           <button id="devices" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5" /></svg>내 컴퓨터와 동기화</button>
           <button id="export" class="btn" data-variant="ghost" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 20h16" /></svg>문서 꺼내기</button>
           <button id="deleted" class="btn" data-variant="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>지운 문서</button>
@@ -201,6 +202,14 @@
           <p id="import-error" role="alert"></p>
           <p id="import-note" role="status"></p>
           <button id="import-open" class="btn" type="button">옵시디언 열기</button>
+        </section>
+        <section id="move-panel" class="panel" aria-labelledby="move-title" hidden>
+          <h2 id="move-title" tabindex="-1">GitHub에서 옮겨 오기</h2>
+          <p>문서와 지금까지의 기록을 Vaultroom으로 가져와, 옮길 준비를 합니다. 가져와도 이 사이트는 계속 GitHub에 저장합니다. GitHub의 문서는 바뀌지 않습니다.</p>
+          <button id="move-start" class="btn" type="button">기록 가져오기</button>
+          <p id="move-note" role="status"></p>
+          <p id="move-error" role="alert"></p>
+          <p id="move-next" hidden>옮길 때는 설정 파일에 <code>STORE=vaultroom</code>을 적고 다시 배포하세요. 그 사이에 바뀐 글은 그때 마저 가져옵니다.</p>
         </section>
         <section id="devices-panel" class="panel" aria-labelledby="devices-title" hidden>
           <h2 id="devices-title" tabindex="-1">내 컴퓨터와 동기화</h2>

@@ -1,5 +1,5 @@
 import { addMessage, CommitStore, deletionsOf, editorsOf, findLastEdit, isOurs, landedSaves, saveMessage, treeOf, type Change } from './commits.ts';
-import type { GitStore } from './gitstore.ts';
+import { OPEN, type GitStore } from './gitstore.ts';
 import { NO_COMMIT } from '../shared/pack.ts';
 import { MAX_BYTES, RemoteError, UnsupportedError, type Deletion, type Entry, type RemoteDoc, type RemoteFile, type SaveRequest, type StagePush, type Tree } from './store.ts';
 
@@ -89,7 +89,12 @@ export class OwnRepo extends CommitStore {
   }
 
   open(path: string): Promise<ReadableStream | null> {
-    return ask(this.connect, '파일을 읽지', async (git) => git.open(path), true);
+    return ask(this.connect, '파일을 읽지', async (git) => {
+      const res = await git.fetch(`https://store${OPEN}?${new URLSearchParams({ path })}`);
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`open ${res.status}`);
+      return res.body ?? new Blob([]).stream();
+    }, true);
   }
 
   async addFile(path: string, bytes: Uint8Array, editor: string): Promise<boolean> {

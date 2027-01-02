@@ -94,4 +94,12 @@ export interface AgentToken {
 }
 
 /** 다른 Git 저장소로 보내는 자동 백업. latest는 지금 글까지 모두 보냈다는 뜻이다. */
+/** GitHub에서 기록을 가져온 일. at은 마지막으로 끝낸 시각이다. */
+export interface MoveStatus {
+  running: boolean;
+  at: number | null;
+  error: string | null;
+  commits: number;
+}
+
 export type BackupStatus = { url: null } | { url: string; at: number | null; error: string | null; latest: boolean; running: boolean };
